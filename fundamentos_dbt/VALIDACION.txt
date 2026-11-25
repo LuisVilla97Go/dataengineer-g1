@@ -1,0 +1,16 @@
+VALIDACION LOCAL
+dbt parse: correcto; 8 modelos, 3 fuentes, 38 pruebas (25-nov-2026).
+SQL de los 8 modelos: analizado en dialecto Databricks con SQLGlot.
+PowerShell: scripts analizados sin errores de sintaxis.
+CSV originales: 6 clientes, 5 productos, 12 lineas y 10 ventas distintas.
+Resultados SQL traducidos a SQLite: resumenes mensuales y por categoria correctos.
+Venta neta pagada: 647.00; DNI del cliente 1: 00123456.
+Inyeccion de errores en memoria: se detectaron duplicados, cliente inexistente,
+estado invalido, cantidad negativa, descuento fuera de rango y cliente nulo.
+La prueba SQLite usa traduccion SQL y no sustituye la ejecucion en Databricks.
+Conexion remota OAuth: dbt debug correcto el 19 de noviembre de 2026.
+profiles.yml y dbt_project.yml: OK found and valid.
+Connection test: OK connection ok. All checks passed!
+dbt build en Databricks (25-nov-2026): PASS=46 WARN=0 ERROR=0
+(3 vistas, 5 tablas, 38 tests). mart_ventas_mes: 3 filas, 647.00;
+mart_ventas_categoria: 10 filas, 647.00; linea 3 de fact_ventas: venta_neta 72.

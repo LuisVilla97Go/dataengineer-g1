@@ -1,0 +1,101 @@
+{
+  "descripcion": "Conjunto original de datos, antes de sql/02_inyectar_errores.sql",
+  "clientes": 6,
+  "productos": 5,
+  "lineas": 12,
+  "ventas_distintas": 10,
+  "dni_cliente_1": "00123456",
+  "venta_neta_pagada": "647.00",
+  "mart_ventas_mes": [
+    {
+      "mes": "2026-01-01",
+      "ventas_pagadas": 3,
+      "unidades": 7,
+      "venta_neta": "222.00"
+    },
+    {
+      "mes": "2026-02-01",
+      "ventas_pagadas": 2,
+      "unidades": 5,
+      "venta_neta": "220.00"
+    },
+    {
+      "mes": "2026-03-01",
+      "ventas_pagadas": 3,
+      "unidades": 6,
+      "venta_neta": "205.00"
+    }
+  ],
+  "mart_ventas_categoria": [
+    {
+      "mes": "2026-01-01",
+      "categoria": "accesorios",
+      "ventas_pagadas": 1,
+      "unidades": 1,
+      "venta_neta": "72.00"
+    },
+    {
+      "mes": "2026-01-01",
+      "categoria": "hogar",
+      "ventas_pagadas": 1,
+      "unidades": 1,
+      "venta_neta": "20.00"
+    },
+    {
+      "mes": "2026-01-01",
+      "categoria": "papelería",
+      "ventas_pagadas": 1,
+      "unidades": 3,
+      "venta_neta": "30.00"
+    },
+    {
+      "mes": "2026-01-01",
+      "categoria": "ropa",
+      "ventas_pagadas": 1,
+      "unidades": 2,
+      "venta_neta": "100.00"
+    },
+    {
+      "mes": "2026-02-01",
+      "categoria": "accesorios",
+      "ventas_pagadas": 1,
+      "unidades": 2,
+      "venta_neta": "160.00"
+    },
+    {
+      "mes": "2026-02-01",
+      "categoria": "papelería",
+      "ventas_pagadas": 1,
+      "unidades": 2,
+      "venta_neta": "20.00"
+    },
+    {
+      "mes": "2026-02-01",
+      "categoria": "ropa",
+      "ventas_pagadas": 1,
+      "unidades": 1,
+      "venta_neta": "40.00"
+    },
+    {
+      "mes": "2026-03-01",
+      "categoria": "accesorios",
+      "ventas_pagadas": 1,
+      "unidades": 1,
+      "venta_neta": "30.00"
+    },
+    {
+      "mes": "2026-03-01",
+      "categoria": "hogar",
+      "ventas_pagadas": 1,
+      "unidades": 2,
+      "venta_neta": "40.00"
+    },
+    {
+      "mes": "2026-03-01",
+      "categoria": "ropa",
+      "ventas_pagadas": 1,
+      "unidades": 3,
+      "venta_neta": "135.00"
+    }
+  ]
+}

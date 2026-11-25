@@ -1,0 +1,168 @@
+version: 2
+models:
+  # ---------- staging ----------
+  - name: stg_clientes
+    description: Clientes normalizados; el DNI conserva sus ceros iniciales.
+    columns:
+      - name: cliente_id
+        description: Identificador del cliente.
+        data_tests: [not_null, unique]
+      - name: nombre
+        description: Nombre sin espacios externos y con iniciales en mayuscula.
+      - name: dni
+        description: Documento de identidad como texto (conserva ceros iniciales).
+        data_tests: [not_null]
+      - name: ciudad
+        description: Ciudad normalizada.
+
+  - name: stg_productos
+    description: Catalogo de productos normalizado.
+    columns:
+      - name: producto_id
+        description: Identificador del producto.
+        data_tests: [not_null, unique]
+      - name: producto
+        description: Nombre del producto con iniciales en mayuscula.
+      - name: categoria
+        description: Categoria en minusculas y sin espacios.
+        data_tests: [not_null]
+
+  - name: stg_ventas
+    description: Lineas de venta tipadas; conserva todos los estados.
+    columns:
+      - name: linea_id
+        description: Identificador de la linea (grano de la tabla).
+        data_tests: [not_null, unique]
+      - name: venta_id
+        description: Identificador de la venta; se repite si la venta tiene varias lineas.
+        data_tests: [not_null]
+      - name: fecha
+        description: Fecha de la venta.
+        data_tests: [not_null]
+      - name: cliente_id
+        description: Identificador del cliente.
+        data_tests: [not_null]
+      - name: producto_id
+        description: Identificador del producto.
+        data_tests: [not_null]
+      - name: cantidad
+        description: Unidades vendidas en la linea.
+      - name: precio_unitario
+        description: Precio unitario historico, decimal(12,2).
+      - name: descuento_pct
+        description: Descuento porcentual de 0 a 100, decimal(5,2).
+      - name: estado
+        description: Estado normalizado a minusculas.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['pagada', 'pendiente', 'cancelada']
+
+  # ---------- marts ----------
+  - name: dim_cliente
+    description: Dimension de clientes, una fila por cliente.
+    columns:
+      - name: cliente_id
+        description: Clave de la dimension.
+        data_tests: [not_null, unique]
+      - name: nombre
+        description: Nombre del cliente.
+      - name: dni
+        description: Documento de identidad como texto.
+      - name: ciudad
+        description: Ciudad del cliente.
+
+  - name: dim_producto
+    description: Dimension de productos, una fila por producto.
+    columns:
+      - name: producto_id
+        description: Clave de la dimension.
+        data_tests: [not_null, unique]
+      - name: producto
+        description: Nombre del producto.
+      - name: categoria
+        description: Categoria del producto.
+
+  - name: fact_ventas
+    description: Hechos de venta, una fila por linea de venta, incluidos todos los estados.
+    columns:
+      - name: linea_id
+        description: Clave del hecho (grano = linea).
+        data_tests: [not_null, unique]
+      - name: venta_id
+        description: Venta a la que pertenece la linea; no es unica en el hecho.
+        data_tests: [not_null]
+      - name: fecha
+        description: Fecha de la venta.
+        data_tests: [not_null]
+      - name: cliente_id
+        description: Clave foranea hacia dim_cliente.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_cliente')
+                field: cliente_id
+      - name: producto_id
+        description: Clave foranea hacia dim_producto.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_producto')
+                field: producto_id
+      - name: cantidad
+        description: Unidades vendidas.
+        data_tests: [not_null]
+      - name: precio_unitario
+        description: Precio unitario historico.
+        data_tests: [not_null]
+      - name: descuento_pct
+        description: Descuento porcentual de 0 a 100.
+        data_tests: [not_null]
+      - name: estado
+        description: Estado de la venta.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['pagada', 'pendiente', 'cancelada']
+      - name: venta_bruta
+        description: cantidad x precio_unitario, redondeado a 2 decimales.
+      - name: descuento
+        description: venta_bruta x descuento_pct / 100, redondeado a 2 decimales.
+      - name: venta_neta
+        description: venta_bruta - descuento.
+        data_tests: [not_null]
+
+  - name: mart_ventas_mes
+    description: Ventas pagadas agregadas por mes.
+    columns:
+      - name: mes
+        description: Primer dia del mes.
+        data_tests: [not_null, unique]
+      - name: ventas_pagadas
+        description: Ventas distintas (venta_id) con estado pagada.
+      - name: unidades
+        description: Suma de unidades vendidas.
+      - name: venta_neta
+        description: Suma de la venta neta pagada.
+
+  - name: mart_ventas_categoria
+    description: >
+      Ventas pagadas por mes y categoria. La llave es compuesta (mes + categoria);
+      su unicidad se prueba en tests/unicidad_mes_categoria.sql.
+    columns:
+      - name: mes
+        description: Primer dia del mes.
+        data_tests: [not_null]
+      - name: categoria
+        description: Categoria del producto.
+        data_tests: [not_null]
+      - name: ventas_pagadas
+        description: Ventas distintas (venta_id) con estado pagada.
+      - name: unidades
+        description: Suma de unidades vendidas.
+      - name: venta_neta
+        description: Suma de la venta neta pagada.

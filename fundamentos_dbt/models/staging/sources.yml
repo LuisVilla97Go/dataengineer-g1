@@ -1,0 +1,13 @@
+version: 2
+sources:
+  - name: tienda
+    description: Tablas del taller cargadas con sql/01_datos.sql.
+    database: "{{ target.catalog }}"
+    schema: "{{ env_var('DBT_RAW_SCHEMA', 'taller_dbt_raw') }}"
+    tables:
+      - name: clientes
+        description: Clientes tal como llegan de la extraccion (todo es texto).
+      - name: productos
+        description: Productos tal como llegan de la extraccion (todo es texto).
+      - name: ventas
+        description: Lineas de venta tal como llegan de la extraccion (todo es texto).
