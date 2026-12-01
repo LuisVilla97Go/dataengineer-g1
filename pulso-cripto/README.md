@@ -6,9 +6,9 @@ los transforma hasta un modelo estrella que se consulta con SQL en Athena.
 
 > **En 30 segundos:** el precio de una criptomoneda cambia cada minuto y nadie guarda ese
 > historial por ti. Este proyecto lo guarda hora a hora, lo limpia y lo verifica, para responder
-> con una consulta sencilla *qué moneda fue la más volátil cada semana, si el volumen anticipa
+> con una consulta sencilla _qué moneda fue la más volátil cada semana, si el volumen anticipa
 > al precio, cuál es la mejor hora del día, si las monedas estables valen de verdad 1 USD y si
-> las demás se mueven con Bitcoin*. Airflow lo corre y lo reintenta solo.
+> las demás se mueven con Bitcoin_. Airflow lo corre y lo reintenta solo.
 
 **Autor:** Luis Antonio Villavicencio Villalobos
 
@@ -20,21 +20,39 @@ monedas y las fotos de las 50 primeras. 0 filas en cuarentena.
 
 ## Índice
 
-- [Preguntas y resultados](#preguntas-y-resultados)
-- [Arquitectura y flujo del dato](#arquitectura-y-flujo-del-dato)
-- [Capas y modelo de datos](#capas-y-modelo-de-datos)
-- [Transformación paso a paso](#transformación-paso-a-paso)
-- [Calidad de datos](#calidad-de-datos)
-- [Pruebas realizadas](#pruebas-realizadas)
-- [Orquestación](#orquestación)
-- [Cómo levantarlo en local](#cómo-levantarlo-en-local)
-- [Estructura del repositorio](#estructura-del-repositorio)
-- [Tecnologías y decisiones](#tecnologías-y-decisiones)
-- [Costos medidos](#costos-medidos)
-- [Qué salió mal y qué aprendimos](#qué-salió-mal-y-qué-aprendimos)
-- [Qué haríamos distinto](#qué-haríamos-distinto)
-- [Limpieza](#limpieza)
-- [Cómo se comprobó este README](#cómo-se-comprobó-este-readme)
+- [Pulso cripto en la nube](#pulso-cripto-en-la-nube)
+  - [Índice](#índice)
+  - [Preguntas y resultados](#preguntas-y-resultados)
+    - [1. ¿Qué moneda fue la más volátil cada semana?](#1-qué-moneda-fue-la-más-volátil-cada-semana)
+    - [2. ¿El volumen anticipa los cambios de precio?](#2-el-volumen-anticipa-los-cambios-de-precio)
+    - [3. ¿Cuál es la mejor y la peor hora del día?](#3-cuál-es-la-mejor-y-la-peor-hora-del-día)
+    - [4. ¿Las monedas estables realmente valen 1 USD?](#4-las-monedas-estables-realmente-valen-1-usd)
+    - [5. ¿Las demás monedas se mueven con Bitcoin?](#5-las-demás-monedas-se-mueven-con-bitcoin)
+    - [Definiciones usadas](#definiciones-usadas)
+  - [Arquitectura y flujo del dato](#arquitectura-y-flujo-del-dato)
+  - [Capas y modelo de datos](#capas-y-modelo-de-datos)
+  - [Transformación paso a paso](#transformación-paso-a-paso)
+    - [De la API a bronze](#de-la-api-a-bronze)
+    - [De bronze a silver](#de-bronze-a-silver)
+    - [De silver a gold](#de-silver-a-gold)
+  - [Calidad de datos](#calidad-de-datos)
+    - [Problemas encontrados en la fuente y cómo se resolvieron](#problemas-encontrados-en-la-fuente-y-cómo-se-resolvieron)
+  - [Pruebas realizadas](#pruebas-realizadas)
+  - [Orquestación](#orquestación)
+  - [Cómo levantarlo en local](#cómo-levantarlo-en-local)
+    - [Variables de entorno](#variables-de-entorno)
+    - [1. Infraestructura con Terraform](#1-infraestructura-con-terraform)
+    - [2. Pruebas sin red](#2-pruebas-sin-red)
+    - [3. Airflow](#3-airflow)
+    - [4. Ingesta y dbt a mano, sin Airflow](#4-ingesta-y-dbt-a-mano-sin-airflow)
+    - [5. Notebooks de la demo](#5-notebooks-de-la-demo)
+  - [Estructura del repositorio](#estructura-del-repositorio)
+  - [Tecnologías y decisiones](#tecnologías-y-decisiones)
+  - [Costos medidos](#costos-medidos)
+  - [Qué salió mal y qué aprendimos](#qué-salió-mal-y-qué-aprendimos)
+  - [Qué haríamos distinto](#qué-haríamos-distinto)
+  - [Limpieza](#limpieza)
+  - [Cómo se comprobó este README](#cómo-se-comprobó-este-readme)
 
 ## Preguntas y resultados
 
@@ -48,13 +66,13 @@ capa final (`pulso_cripto_gold`). Los gráficos están en
 (Volatilidad = desviación estándar del retorno horario de la semana, en %. Semanas de lunes a
 domingo en hora de Lima, con al menos 24 horas de datos.) Modelo: `resp_volatilidad_semanal`.
 
-| Semana (lunes) | 1.º | 2.º | 3.º |
-|---|---|---|---|
-| 2026-10-26 (106 h) | Tron 1,17 % | Cardano 0,85 % | BNB 0,78 % |
-| 2026-11-02 | Cardano 0,77 % | Solana 0,66 % | Ethereum 0,65 % |
-| 2026-11-09 | Cardano 0,85 % | Solana 0,84 % | XRP 0,84 % |
-| 2026-11-16 | Cardano 0,90 % | Dogecoin 0,89 % | Solana 0,88 % |
-| 2026-11-23 (111 h) | Cardano 0,88 % | Solana 0,88 % | Dogecoin 0,85 % |
+| Semana (lunes)     | 1.º            | 2.º             | 3.º             |
+| ------------------ | -------------- | --------------- | --------------- |
+| 2026-10-26 (106 h) | Tron 1,17 %    | Cardano 0,85 %  | BNB 0,78 %      |
+| 2026-11-02         | Cardano 0,77 % | Solana 0,66 %   | Ethereum 0,65 % |
+| 2026-11-09         | Cardano 0,85 % | Solana 0,84 %   | XRP 0,84 %      |
+| 2026-11-16         | Cardano 0,90 % | Dogecoin 0,89 % | Solana 0,88 %   |
+| 2026-11-23 (111 h) | Cardano 0,88 % | Solana 0,88 %   | Dogecoin 0,85 % |
 
 **Conclusión:** Cardano fue la más volátil en 4 de las 5 semanas; Tron ganó la primera, que está
 incompleta. Solana aparece en el podio en 4 semanas. En la semana del 9/11, las tres más
@@ -62,23 +80,23 @@ volátiles también cayeron fuerte: Solana 17,5 %, XRP 13,3 % y Cardano 12,6 %.
 
 ### 2. ¿El volumen anticipa los cambios de precio?
 
-(Se correlaciona el cambio de volumen en la hora *t* con el movimiento del precio en *t + 1* y,
-como control, en la misma hora *t*. Si la correlación con *t + 1* es mucho menor, el volumen
+(Se correlaciona el cambio de volumen en la hora _t_ con el movimiento del precio en _t + 1_ y,
+como control, en la misma hora _t_. Si la correlación con _t + 1_ es mucho menor, el volumen
 acompaña al precio pero no lo anticipa.) Modelo: `resp_volumen_anticipa_precio`, 719 pares de
 horas por moneda.
 
-| Moneda | Volumen *t* vs. precio *t + 1* | Volumen *t* vs. precio *t* |
-|---|---:|---:|
-| Tron | 0,296 | 0,617 |
-| Solana | 0,144 | 0,331 |
-| Tether | 0,126 | 0,151 |
-| BNB | 0,120 | 0,367 |
-| Bitcoin | 0,110 | 0,415 |
-| Dogecoin | 0,109 | 0,430 |
-| USD Coin | 0,100 | 0,198 |
-| Ethereum | 0,096 | 0,416 |
-| XRP | 0,089 | 0,343 |
-| Cardano | 0,065 | 0,360 |
+| Moneda   | Volumen _t_ vs. precio _t + 1_ | Volumen _t_ vs. precio _t_ |
+| -------- | -----------------------------: | -------------------------: |
+| Tron     |                          0,296 |                      0,617 |
+| Solana   |                          0,144 |                      0,331 |
+| Tether   |                          0,126 |                      0,151 |
+| BNB      |                          0,120 |                      0,367 |
+| Bitcoin  |                          0,110 |                      0,415 |
+| Dogecoin |                          0,109 |                      0,430 |
+| USD Coin |                          0,100 |                      0,198 |
+| Ethereum |                          0,096 |                      0,416 |
+| XRP      |                          0,089 |                      0,343 |
+| Cardano  |                          0,065 |                      0,360 |
 
 **Conclusión:** **no lo anticipa.** En la misma hora, el volumen y el precio se mueven juntos
 (de 0,33 a 0,62 sin contar las dos monedas estables, Tether y USD Coin). Una hora después, la
@@ -91,14 +109,14 @@ relación cae a 0,07–0,14. La excepción es Tron (0,30), en el límite de lo q
 del día, y 350 a las 16:00, que suma fotos de 50 monedas. Movimiento = promedio del cambio
 absoluto.) Modelo: `resp_hora_del_dia`.
 
-| Hora de Lima | Retorno medio | % de horas al alza | Movimiento medio |
-|---|---:|---:|---:|
-| **9:00** (mejor) | +0,120 % | 55,3 % | 0,44 % |
-| 19:00 | +0,100 % | 58,3 % | 0,30 % |
-| 4:00 | +0,075 % | 50,7 % | 0,30 % |
-| 16:00 | −0,181 % | 38,3 % | 0,33 % |
-| 21:00 | −0,206 % | 38,7 % | 0,36 % |
-| **11:00** (peor) | −0,301 % | 42,7 % | 0,64 % |
+| Hora de Lima     | Retorno medio | % de horas al alza | Movimiento medio |
+| ---------------- | ------------: | -----------------: | ---------------: |
+| **9:00** (mejor) |      +0,120 % |             55,3 % |           0,44 % |
+| 19:00            |      +0,100 % |             58,3 % |           0,30 % |
+| 4:00             |      +0,075 % |             50,7 % |           0,30 % |
+| 16:00            |      −0,181 % |             38,3 % |           0,33 % |
+| 21:00            |      −0,206 % |             38,7 % |           0,36 % |
+| **11:00** (peor) |      −0,301 % |             42,7 % |           0,64 % |
 
 **Conclusión:** la mejor hora fue las 9:00 y la peor las 11:00, que además es la de más
 movimiento (0,64 %). De 9:00 a 11:00 de Lima se concentra la apertura de la bolsa de Nueva York
@@ -112,10 +130,10 @@ Las preguntas 1 a 3 vienen del enunciado. Las 4 y 5 son nuestras: salieron al mi
 (Una moneda estable promete valer siempre 1 USD. Se mide cuánto se aleja de ese valor cada hora;
 «fuera» = más de 0,1 % de diferencia.) Modelo: `resp_monedas_estables`, 725 horas por moneda.
 
-| Moneda | Precio mínimo | Precio máximo | Desvío máximo | % de horas fuera |
-|---|---:|---:|---:|---:|
-| Tether | 0,9981 | 0,9998 | 0,195 % | 29,2 % |
-| USD Coin | 0,9988 | 1,0005 | 0,125 % | 0,1 % |
+| Moneda   | Precio mínimo | Precio máximo | Desvío máximo | % de horas fuera |
+| -------- | ------------: | ------------: | ------------: | ---------------: |
+| Tether   |        0,9981 |        0,9998 |       0,195 % |           29,2 % |
+| USD Coin |        0,9988 |        1,0005 |       0,125 % |            0,1 % |
 
 **Conclusión:** las dos se mantienen cerca de 1 USD, pero no igual. **Tether estuvo siempre por
 debajo** (nunca llegó a 1) y se alejó más de 0,1 % en casi un tercio de las horas. USD Coin
@@ -126,17 +144,17 @@ oscila alrededor de 1 y solo se alejó en una hora. Para guardar valor, USD Coin
 (Correlación del retorno horario de cada moneda con el de Bitcoin en la misma hora: 1 = se mueven
 igual; 0 = no tienen relación.) Modelo: `resp_correlacion_bitcoin`, 722 horas por moneda.
 
-| Moneda | Correlación con Bitcoin |
-|---|---:|
-| Ethereum | 0,928 |
-| BNB | 0,892 |
-| Solana | 0,887 |
-| Dogecoin | 0,878 |
-| Cardano | 0,844 |
-| XRP | 0,824 |
-| Tron | 0,180 |
-| Tether | 0,118 |
-| USD Coin | −0,019 |
+| Moneda   | Correlación con Bitcoin |
+| -------- | ----------------------: |
+| Ethereum |                   0,928 |
+| BNB      |                   0,892 |
+| Solana   |                   0,887 |
+| Dogecoin |                   0,878 |
+| Cardano  |                   0,844 |
+| XRP      |                   0,824 |
+| Tron     |                   0,180 |
+| Tether   |                   0,118 |
+| USD Coin |                  −0,019 |
 
 **Conclusión:** **sí.** Seis de las siete monedas no estables se mueven casi a la par de Bitcoin
 (0,82 a 0,93). Tener varias de ellas no reparte el riesgo: cuando Bitcoin cae, caen juntas. **Tron
@@ -199,17 +217,17 @@ donde se comprueba:
 
 ## Capas y modelo de datos
 
-| Capa | Ubicación en S3 · tabla | Formato | Escribe | Una fila es… |
-|---|---|---|---|---|
-| bronze | `bronze/fuente=coingecko/endpoint=coins_markets/dt=/hora=/` · `pulso_cripto_bronze.coins_markets` | JSON Lines `.gz` | DAG horario | una moneda de la foto, tal cual, con `_extraido_en`, `_clave_lote`, `_sha256_cuerpo`, `_modo` |
-| bronze | `bronze/…/endpoint=coins_market_chart/dt=/hora=/` | JSON Lines `.gz` | DAG de backfill | la serie de una moneda (arreglos `[epoch_ms, valor]`) |
-| silver | `silver/observaciones/dt_ingesta=/` · `pulso_cripto_silver.observaciones` | Parquet | Glue Job | una moneda observada en un instante |
-| silver | `silver/cuarentena/dt_ingesta=/` · `pulso_cripto_silver.cuarentena` | Parquet | Glue Job | una fila apartada, con su `motivo` |
-| gold | `pulso_cripto_gold.fct_precio_hora` | Iceberg, partición `day(hora_utc)` | dbt, `MERGE` | **una moneda en una hora UTC** |
-| gold | `pulso_cripto_gold.dim_moneda` | Iceberg | dbt | una moneda, con su nombre y ranking de la foto más reciente |
-| gold | `pulso_cripto_gold.dim_tiempo` | Iceberg | dbt | una hora UTC sin huecos, con fecha, hora y semana de Lima |
-| gold | `pulso_cripto_gold.int_retornos_hora` | vista | dbt | una moneda-hora con su retorno (solo entre horas consecutivas) |
-| gold | `pulso_cripto_gold.resp_*` | Iceberg | dbt | la respuesta a cada pregunta |
+| Capa   | Ubicación en S3 · tabla                                                                     | Formato                            | Escribe         | Una fila es…                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------- | ---------------------------------- | --------------- | --------------------------------------------------------------------------------------------- |
+| bronze    | `bronze/fuente=coingecko/endpoint=coins_markets/dt=/hora=/` · `pulso_cripto_bronze.coins_markets` | JSON Lines `.gz`                   | DAG horario     | una moneda de la foto, tal cual, con `_extraido_en`, `_clave_lote`, `_sha256_cuerpo`, `_modo` |
+| bronze    | `bronze/…/endpoint=coins_market_chart/dt=/hora=/`                                              | JSON Lines `.gz`                   | DAG de backfill | la serie de una moneda (arreglos `[epoch_ms, valor]`)                                         |
+| silver | `silver/observaciones/dt_ingesta=/` · `pulso_cripto_silver.observaciones`                   | Parquet                            | Glue Job        | una moneda observada en un instante                                                           |
+| silver | `silver/cuarentena/dt_ingesta=/` · `pulso_cripto_silver.cuarentena`                         | Parquet                            | Glue Job        | una fila apartada, con su `motivo`                                                            |
+| gold   | `pulso_cripto_gold.fct_precio_hora`                                                         | Iceberg, partición `day(hora_utc)` | dbt, `MERGE`    | **una moneda en una hora UTC**                                                                |
+| gold   | `pulso_cripto_gold.dim_moneda`                                                              | Iceberg                            | dbt             | una moneda, con su nombre y ranking de la foto más reciente                                   |
+| gold   | `pulso_cripto_gold.dim_tiempo`                                                              | Iceberg                            | dbt             | una hora UTC sin huecos, con fecha, hora y semana de Lima                                     |
+| gold   | `pulso_cripto_gold.int_retornos_hora`                                                       | vista                              | dbt             | una moneda-hora con su retorno (solo entre horas consecutivas)                                |
+| gold   | `pulso_cripto_gold.resp_*`                                                                  | Iceberg                            | dbt             | la respuesta a cada pregunta                                                                  |
 
 **¿Por qué cada formato?** JSON Lines en bronze porque es lo que llega, y así se puede reprocesar
 sin volver a llamar a la API. Parquet en silver porque Athena cobra por lo que escanea. Iceberg
@@ -254,18 +272,18 @@ anterior existe, y las `resp_*` agregan sobre él (la P4 usa directamente el pre
 
 ## Calidad de datos
 
-| Qué se valida | Dónde | Si falla |
-|---|---|---|
-| Esquema de la API: campo que falta o tipo que cambia | `esquema.py`, al aterrizar | La tarea falla sin reintentar y nada llega al lago |
-| Reglas de fila (8 reglas) | Glue Job | La fila va a `silver.cuarentena` con su motivo |
-| Hay datos en bronze para el rango, antes de lanzar Glue | DAG diario, `hay_bronze` | El DAG falla con la causa y el arreglo, sin cobrar Glue |
-| Silver no vacío para el rango procesado | DAG diario, `validar_silver` | El DAG se detiene y avisa |
-| Frescura de bronze: aviso a las 2 h, error a las 6 h | `dbt source freshness` | El DAG se detiene y avisa |
-| `unique`, `not_null`, `relationships` (hecho → dimensiones), `accepted_values` | 31 tests genéricos de dbt (5 sobre la fuente silver, entre ellos `extraido_en` no nulo) | `dbt build` falla, el DAG se detiene y avisa |
-| Precio ≤ 0 o salto de más de 50 % en una hora | Test singular `precio_positivo_y_saltos_imposibles` | Avisa con 1 a 3 filas; falla con más |
-| Más del 5 % del último día en cuarentena | Test singular `cuarentena_bajo_control` | Avisa |
-| El retorno se calcula solo entre horas consecutivas | Unit test de dbt | Falla la CI (corre en DuckDB) |
-| Gold tiene datos de las últimas 24 h | DAG diario, `controles` | El DAG falla y avisa |
+| Qué se valida                                                                  | Dónde                                                                                   | Si falla                                                |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Esquema de la API: campo que falta o tipo que cambia                           | `esquema.py`, al aterrizar                                                              | La tarea falla sin reintentar y nada llega al lago      |
+| Reglas de fila (8 reglas)                                                      | Glue Job                                                                                | La fila va a `silver.cuarentena` con su motivo          |
+| Hay datos en bronze para el rango, antes de lanzar Glue                                    | DAG diario, `hay_bronze`                                                                 | El DAG falla con la causa y el arreglo, sin cobrar Glue |
+| Silver no vacío para el rango procesado                                        | DAG diario, `validar_silver`                                                            | El DAG se detiene y avisa                               |
+| Frescura de bronze: aviso a las 2 h, error a las 6 h                           | `dbt source freshness`                                                                  | El DAG se detiene y avisa                               |
+| `unique`, `not_null`, `relationships` (hecho → dimensiones), `accepted_values` | 31 tests genéricos de dbt (5 sobre la fuente silver, entre ellos `extraido_en` no nulo) | `dbt build` falla, el DAG se detiene y avisa            |
+| Precio ≤ 0 o salto de más de 50 % en una hora                                  | Test singular `precio_positivo_y_saltos_imposibles`                                     | Avisa con 1 a 3 filas; falla con más                    |
+| Más del 5 % del último día en cuarentena                                       | Test singular `cuarentena_bajo_control`                                                 | Avisa                                                   |
+| El retorno se calcula solo entre horas consecutivas                            | Unit test de dbt                                                                        | Falla la CI (corre en DuckDB)                           |
+| Gold tiene datos de las últimas 24 h                                           | DAG diario, `controles`                                                                 | El DAG falla y avisa                                    |
 
 Si un test de dbt falla, dbt no construye lo que depende de él: las respuestas nunca se calculan
 con datos rotos (lo muestra la prueba del dato saboteado, más abajo). El aviso (`AvisoFallo` en
@@ -275,47 +293,47 @@ el aviso se perdería sin error.
 
 ### Problemas encontrados en la fuente y cómo se resolvieron
 
-| Problema encontrado | Cómo se resolvió | Prueba que lo vigila |
-|---|---|---|
-| Tres formatos de fecha: ISO con `Z` y milisegundos, epoch en segundos y epoch en **milisegundos** | `try_to_timestamp` y `timestamp_millis`; todo a UTC | Regla `fecha_invalida` en la cuarentena |
-| `current_price` llega entero para Bitcoin y decimal para otras monedas | Esquema explícito `double`; la huella admite `int\|float` | `test_entero_o_decimal_no_es_cambio` |
-| Una página fuera de rango devuelve `200 []`, no un error | Una lista vacía cuenta como error de contrato | `test_lista_vacia_es_error_de_contrato` |
-| El 429 trae `Retry-After: 60` y ninguna cabecera de límite | Token bucket propio y techo de 90 s | `test_retry_after_tiene_techo` |
-| La foto viene de la caché de Cloudflare: varias monedas traen el mismo `last_updated` | La hora se toma del dato, no de la llamada | Grano y `unique` de `fct_precio_hora` |
-| Una página de mantenimiento en HTML con `200` | Se verifica el `Content-Type` antes de parsear | `test_html_con_200_no_se_toma_por_dato` |
-| `/coins/markets` da el precio de **ahora**: una hora perdida no se puede pedir después | El DAG horario deja la hora vencida en `skipped`; el hueco se rellena con `market_chart/range` desde el DAG de backfill | `FotoVencida` en `ingesta.py` |
+| Problema encontrado                                                                               | Cómo se resolvió                                                                                                        | Prueba que lo vigila                    |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Tres formatos de fecha: ISO con `Z` y milisegundos, epoch en segundos y epoch en **milisegundos** | `try_to_timestamp` y `timestamp_millis`; todo a UTC                                                                     | Regla `fecha_invalida` en la cuarentena |
+| `current_price` llega entero para Bitcoin y decimal para otras monedas                            | Esquema explícito `double`; la huella admite `int\|float`                                                               | `test_entero_o_decimal_no_es_cambio`    |
+| Una página fuera de rango devuelve `200 []`, no un error                                          | Una lista vacía cuenta como error de contrato                                                                           | `test_lista_vacia_es_error_de_contrato` |
+| El 429 trae `Retry-After: 60` y ninguna cabecera de límite                                        | Token bucket propio y techo de 90 s                                                                                     | `test_retry_after_tiene_techo`          |
+| La foto viene de la caché de Cloudflare: varias monedas traen el mismo `last_updated`             | La hora se toma del dato, no de la llamada                                                                              | Grano y `unique` de `fct_precio_hora`   |
+| Una página de mantenimiento en HTML con `200`                                                     | Se verifica el `Content-Type` antes de parsear                                                                          | `test_html_con_200_no_se_toma_por_dato` |
+| `/coins/markets` da el precio de **ahora**: una hora perdida no se puede pedir después            | El DAG horario deja la hora vencida en `skipped`; el hueco se rellena con `market_chart/range` desde el DAG de backfill | `FotoVencida` en `ingesta.py`           |
 
 ## Pruebas realizadas
 
-| Qué se probó | Resultado |
-|---|---|
-| Carga completa: backfill de 30 días + Glue + `dbt build` en Athena | 7 210 puntos de 10 monedas en 10 s; Glue en 109 s con 0 filas en cuarentena; dbt sin errores |
-| **Idempotencia:** reprocesar el mismo rango con el DAG diario | `fct_precio_hora` tiene 7 250 filas antes y después; `MERGE` actualiza, no agrega |
-| **Idempotencia de bronze:** aterrizar dos veces la misma hora | En el bucket real, con `DestinoS3`: la 1.ª escritura devuelve `True`, la 2.ª recibe `412` y devuelve `False`; queda 1 objeto con el contenido de la primera. En la CI lo vigila `test_s3_412_es_ya_estaba` |
-| **Dato saboteado:** precio de Bitcoin × 3 en 4 horas sueltas, en una copia temporal (`scripts/demo_dato_saboteado.py`) | `precio_positivo_y_saltos_imposibles` falla con 8 filas (`PASS=30 ERROR=1 SKIP=13`); las 4 respuestas que usan retornos y sus 9 tests se saltan |
-| **Reproceso desde bronze** tras corregir un bug del Glue Job (2026-11-30) | Glue sobre 27/11–01/12 en 95 s, sin llamar a la API; `extraido_en` con valor en todas las filas de silver; gold pasa de 7 250 a 7 400 filas |
-| **Día sin datos en bronze** (Airflow apagado del 28 al 30/11) | Antes de la corrección, Glue fallaba tras cobrarse (`No hay datos de bronze que procesar`). Ahora `dias_sin_bronze` contra el bucket real marca 28, 29 y 30/11, y `hay_bronze` falla sin lanzar Glue |
-| **Plan B sin internet:** la CLI con `--local lago_local --modo respaldo`, dos veces | 1 archivo, con la misma clave que la hora en S3; la 2.ª vez, `"escrito": false` |
-| **Hora vencida:** disparar el DAG horario para una hora vieja | La tarea queda en `skipped`, sin escribir una foto de ahora con fecha de antes |
-| **DAG horario programado** (`scheduled__2026-11-27T19:00:00`) | `success`; escribió `dt=2026-11-27/hora=18/` con 50 monedas, `_modo=api` |
-| **DAG diario completo** con `airflow dags test` | 8/8 tareas en `success`, en 231 s |
-| **DAG de backfill** con `{"dias": 30}` | `success`, y disparó el diario |
-| Pruebas unitarias sin red (`pytest`) | 27 pasan; las de los DAGs, 8/8 dentro de la imagen de Airflow |
-| `dbt build` en Athena / en DuckDB (la CI) | `43/43` / `44/44`, incluido el unit test |
+| Qué se probó                                                                                                           | Resultado                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Carga completa: backfill de 30 días + Glue + `dbt build` en Athena                                                     | 7 210 puntos de 10 monedas en 10 s; Glue en 109 s con 0 filas en cuarentena; dbt sin errores                                                                                                               |
+| **Idempotencia:** reprocesar el mismo rango con el DAG diario                                                          | `fct_precio_hora` tiene 7 250 filas antes y después; `MERGE` actualiza, no agrega                                                                                                                          |
+| **Idempotencia de bronze:** aterrizar dos veces la misma hora                                                          | En el bucket real, con `DestinoS3`: la 1.ª escritura devuelve `True`, la 2.ª recibe `412` y devuelve `False`; queda 1 objeto con el contenido de la primera. En la CI lo vigila `test_s3_412_es_ya_estaba` |
+| **Dato saboteado:** precio de Bitcoin × 3 en 4 horas sueltas, en una copia temporal (`scripts/demo_dato_saboteado.py`) | `precio_positivo_y_saltos_imposibles` falla con 8 filas (`PASS=30 ERROR=1 SKIP=13`); las 4 respuestas que usan retornos y sus 9 tests se saltan                                                            |
+| **Reproceso desde bronze** tras corregir un bug del Glue Job (2026-11-30)                                                 | Glue sobre 27/11–01/12 en 95 s, sin llamar a la API; `extraido_en` con valor en todas las filas de silver; gold pasa de 7 250 a 7 400 filas                                                                |
+| **Día sin datos en bronze** (Airflow apagado del 28 al 30/11)                                                                    | Antes de la corrección, Glue fallaba tras cobrarse (`No hay datos de bronze que procesar`). Ahora `dias_sin_bronze` contra el bucket real marca 28, 29 y 30/11, y `hay_bronze` falla sin lanzar Glue                   |
+| **Plan B sin internet:** la CLI con `--local lago_local --modo respaldo`, dos veces                                    | 1 archivo, con la misma clave que la hora en S3; la 2.ª vez, `"escrito": false`                                                                                                                            |
+| **Hora vencida:** disparar el DAG horario para una hora vieja                                                          | La tarea queda en `skipped`, sin escribir una foto de ahora con fecha de antes                                                                                                                             |
+| **DAG horario programado** (`scheduled__2026-11-27T19:00:00`)                                                          | `success`; escribió `dt=2026-11-27/hora=18/` con 50 monedas, `_modo=api`                                                                                                                                   |
+| **DAG diario completo** con `airflow dags test`                                                                        | 8/8 tareas en `success`, en 231 s                                                                                                                                                                          |
+| **DAG de backfill** con `{"dias": 30}`                                                                                 | `success`, y disparó el diario                                                                                                                                                                             |
+| Pruebas unitarias sin red (`pytest`)                                                                                   | 27 pasan; las de los DAGs, 8/8 dentro de la imagen de Airflow                                                                                                                                              |
+| `dbt build` en Athena / en DuckDB (la CI)                                                                              | `43/43` / `44/44`, incluido el unit test                                                                                                                                                                   |
 
 La CI ([`pulso-cripto.yml`](../.github/workflows/pulso-cripto.yml), en la raíz del repositorio)
 **no usa AWS ni secretos** y corre solo cuando cambia esta carpeta. Corre
-pytest, la importación de los DAGs con Airflow y sus *constraints*, y `dbt build` en
+pytest, la importación de los DAGs con Airflow y sus _constraints_, y `dbt build` en
 DuckDB sobre un fixture real de silver (`dbt/fixtures/`, sin datos personales). También corre
 `terraform fmt` y `validate`, y gitleaks con una regla propia para keys `CG-` (`.gitleaks.toml`).
 
 ## Orquestación
 
-| DAG | Cuándo corre | Tareas |
-|---|---|---|
-| `pulso_cripto_horario` | Cada hora, al terminar (`0 * * * *` UTC); procesa `[h-1, h)` | `aterrizar_foto` (pool `coingecko`) → Asset `s3://pulso-cripto/bronze/coins_markets` |
-| `pulso_cripto_diario` | 00:30 UTC; procesa el día UTC que terminó. A mano: `{"desde": "AAAA-MM-DD", "hasta": "AAAA-MM-DD"}` | `preparar_catalogo` + `rango` → `hay_bronze` → `silver_glue` → `validar_silver` → `frescura_bronze` → `dbt_build` → `controles` |
-| `pulso_cripto_backfill` | Manual, `{"dias": 2..90}` | `aterrizar_historia` → dispara `pulso_cripto_diario` y espera a que termine |
+| DAG                     | Cuándo corre                                                                                        | Tareas                                                                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `pulso_cripto_horario`  | Cada hora, al terminar (`0 * * * *` UTC); procesa `[h-1, h)`                                        | `aterrizar_foto` (pool `coingecko`) → Asset `s3://pulso-cripto/bronze/coins_markets`                                           |
+| `pulso_cripto_diario`   | 00:30 UTC; procesa el día UTC que terminó. A mano: `{"desde": "AAAA-MM-DD", "hasta": "AAAA-MM-DD"}` | `preparar_catalogo` + `rango` → `hay_bronze` → `silver_glue` → `validar_silver` → `frescura_bronze` → `dbt_build` → `controles` |
+| `pulso_cripto_backfill` | Manual, `{"dias": 2..90}`                                                                           | `aterrizar_historia` → dispara `pulso_cripto_diario` y espera a que termine                                                 |
 
 Configuración común:
 
@@ -343,15 +361,15 @@ Requisitos:
 
 Copia `.env.example` a `.env`. El `.env` no se versiona y nunca guarda llaves de AWS.
 
-| Variable | Uso |
-|---|---|
-| `COINGECKO_API_KEY` | Key del plan Demo. Va en una cabecera; vacía = API pública. |
-| `AWS_PROFILE`, `AWS_REGION` | Perfil de `~/.aws` y región (`us-east-2`). Las llaves quedan en `~/.aws`. |
-| `AWS_DIR` | Carpeta `~/.aws` que Compose monta en solo lectura (en Windows, con `/`). |
-| `PULSO_BUCKET`, `PULSO_WORKGROUP`, `PULSO_GLUE_JOB` | Salidas de `terraform output`. |
-| `AIRFLOW_UID` | Usuario del contenedor (`50000` en Windows y Mac). |
-| `AIRFLOW_DB_PASSWORD`, `AIRFLOW_ADMIN_PASSWORD`, `AIRFLOW_JWT_SECRET` | Claves locales de Airflow; genera las tuyas. |
-| `PULSO_WEBHOOK_URL` | Opcional: webhook de Slack o Teams para los avisos. |
+| Variable                                                              | Uso                                                                       |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `COINGECKO_API_KEY`                                                   | Key del plan Demo. Va en una cabecera; vacía = API pública.               |
+| `AWS_PROFILE`, `AWS_REGION`                                           | Perfil de `~/.aws` y región (`us-east-2`). Las llaves quedan en `~/.aws`. |
+| `AWS_DIR`                                                             | Carpeta `~/.aws` que Compose monta en solo lectura (en Windows, con `/`). |
+| `PULSO_BUCKET`, `PULSO_WORKGROUP`, `PULSO_GLUE_JOB`                   | Salidas de `terraform output`.                                            |
+| `AIRFLOW_UID`                                                         | Usuario del contenedor (`50000` en Windows y Mac).                        |
+| `AIRFLOW_DB_PASSWORD`, `AIRFLOW_ADMIN_PASSWORD`, `AIRFLOW_JWT_SECRET` | Claves locales de Airflow; genera las tuyas.                              |
+| `PULSO_WEBHOOK_URL`                                                   | Opcional: webhook de Slack o Teams para los avisos.                       |
 
 ### 1. Infraestructura con Terraform
 
@@ -473,20 +491,20 @@ pulso-cripto/
 Las versiones salen de `uv.lock`, del `Dockerfile`, de `infra/.terraform.lock.hcl` y de la
 imagen construida.
 
-| Tecnología | Versión | Por qué se usa |
-|---|---|---|
-| Python | 3.12 (proyecto y venv de dbt), 3.13.15 (imagen de Airflow) | dbt-athena 1.11.2 fija `mmh3` 4.1.0, que no tiene wheel para 3.13 ni 3.14; por eso dbt vive en su propio venv con 3.12. |
-| requests + urllib3 | 2.34.2 + 2.8.0 | Cliente HTTP síncrono con sesión reutilizada: una tarea en serie no necesita async. |
-| tenacity | 9.2.1 (9.1.4 en la imagen) | Reintentos por estado y techo propio al `Retry-After`, que urllib3 no ofrece. |
-| boto3 | 1.44.11 (1.43.75 en la imagen) | S3 con escritura condicional (`IfNoneMatch`), Athena y Glue. |
-| Apache Airflow | 3.3.2 | Programa por hora y por día, reintenta, guarda historial y permite backfill. |
-| Provider de Amazon | 9.36.0 | `S3Hook`, `AthenaHook` y `GlueJobOperator` sobre una sola conexión sin llaves. |
-| AWS Glue | 6.0 (Spark 4, 2 × G.1X) | Aplanar los arreglos del backfill y aplicar calidad fila a fila. Es 30 % más barata que 5.0. |
-| Amazon Athena + Iceberg | motor automático | SQL sin servidores. Iceberg da `MERGE`, y con él la idempotencia de gold. |
-| dbt-core + dbt-athena | 1.12.7 + 1.11.2 | Transformaciones SQL versionadas, con linaje, tests y documentación. |
-| dbt-duckdb | 1.11.1 | El mismo proyecto dbt en la CI, sin nube ni secretos. |
-| Terraform + provider aws | 1.17.2 + 6.74.0 | La infraestructura queda en código: se recrea y se borra entera. |
-| PostgreSQL | 16.15 | Base de metadatos de Airflow. Con SQLite, el scheduler se cae con runs en paralelo. |
+| Tecnología               | Versión                                                    | Por qué se usa                                                                                                          |
+| ------------------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Python                   | 3.12 (proyecto y venv de dbt), 3.13.15 (imagen de Airflow) | dbt-athena 1.11.2 fija `mmh3` 4.1.0, que no tiene wheel para 3.13 ni 3.14; por eso dbt vive en su propio venv con 3.12. |
+| requests + urllib3       | 2.34.2 + 2.8.0                                             | Cliente HTTP síncrono con sesión reutilizada: una tarea en serie no necesita async.                                     |
+| tenacity                 | 9.2.1 (9.1.4 en la imagen)                                 | Reintentos por estado y techo propio al `Retry-After`, que urllib3 no ofrece.                                           |
+| boto3                    | 1.44.11 (1.43.75 en la imagen)                             | S3 con escritura condicional (`IfNoneMatch`), Athena y Glue.                                                            |
+| Apache Airflow           | 3.3.2                                                      | Programa por hora y por día, reintenta, guarda historial y permite backfill.                                            |
+| Provider de Amazon       | 9.36.0                                                     | `S3Hook`, `AthenaHook` y `GlueJobOperator` sobre una sola conexión sin llaves.                                          |
+| AWS Glue                 | 6.0 (Spark 4, 2 × G.1X)                                    | Aplanar los arreglos del backfill y aplicar calidad fila a fila. Es 30 % más barata que 5.0.                            |
+| Amazon Athena + Iceberg  | motor automático                                           | SQL sin servidores. Iceberg da `MERGE`, y con él la idempotencia de gold.                                               |
+| dbt-core + dbt-athena    | 1.12.7 + 1.11.2                                            | Transformaciones SQL versionadas, con linaje, tests y documentación.                                                    |
+| dbt-duckdb               | 1.11.1                                                     | El mismo proyecto dbt en la CI, sin nube ni secretos.                                                                   |
+| Terraform + provider aws | 1.17.2 + 6.74.0                                            | La infraestructura queda en código: se recrea y se borra entera.                                                        |
+| PostgreSQL               | 16.15                                                      | Base de metadatos de Airflow. Con SQLite, el scheduler se cae con runs en paralelo.                                     |
 
 **Decisiones que un cambio podría romper sin darse cuenta:**
 
@@ -502,13 +520,13 @@ imagen construida.
 
 ## Costos medidos
 
-| Recurso | Uso en la prueba del 2026-11-27 | Costo |
-|---|---|---|
-| Glue Job (6.0, 2 × G.1X) | 2 corridas, 360 DPU-segundos | USD 0,031 |
-| Athena | 211 consultas; 2,5 MB escaneados, 1,5 GB facturables por el mínimo de 10 MB por consulta | USD 0,007 |
-| S3 | 425 objetos, 0,9 MB | < USD 0,001 |
-| CoinGecko | ~25 llamadas de 10 000 al mes del plan Demo | 0 |
-| **En régimen** | 24 fotos, 1 Glue y 1 `dbt build` al día | **≈ USD 0,03 al día** |
+| Recurso                  | Uso en la prueba del 2026-11-27                                                          | Costo                 |
+| ------------------------ | ---------------------------------------------------------------------------------------- | --------------------- |
+| Glue Job (6.0, 2 × G.1X) | 2 corridas, 360 DPU-segundos                                                             | USD 0,031             |
+| Athena                   | 211 consultas; 2,5 MB escaneados, 1,5 GB facturables por el mínimo de 10 MB por consulta | USD 0,007             |
+| S3                       | 425 objetos, 0,9 MB                                                                      | < USD 0,001           |
+| CoinGecko                | ~25 llamadas de 10 000 al mes del plan Demo                                              | 0                     |
+| **En régimen**           | 24 fotos, 1 Glue y 1 `dbt build` al día                                                  | **≈ USD 0,03 al día** |
 
 El workgroup tiene un **tope de 100 MB por consulta** y los resultados de Athena caducan a los
 7 días.
