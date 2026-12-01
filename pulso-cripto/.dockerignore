@@ -1,0 +1,10 @@
+# La imagen solo necesita el Dockerfile: el código se monta como volumen. Sobre todo, nada de secretos.
+.env
+.venv
+dbt/.venv
+dbt/target
+logs
+infra/.terraform
+infra/*.tfstate*
+lago_local
+**/__pycache__

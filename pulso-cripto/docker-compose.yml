@@ -1,0 +1,108 @@
+# Airflow 3 local (LocalExecutor) que orquesta servicios de AWS. Los datos y el cómputo viven en AWS.
+# UI: http://localhost:8083  (usuario airflow; la clave es AIRFLOW_ADMIN_PASSWORD del .env)
+#
+#   cp .env.example .env      (y completa COINGECKO_API_KEY, PULSO_BUCKET, AWS_DIR)
+#   docker compose up -d --build
+#   docker compose down       (al terminar; los datos de Airflow quedan en el volumen)
+
+name: pulso-cripto
+
+x-airflow-common: &airflow-common
+  build: .
+  image: pulso-cripto-airflow
+  env_file: [.env] # COINGECKO_API_KEY, PULSO_*, AWS_PROFILE, AWS_REGION. Nunca se copia a la imagen.
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@postgres/airflow
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: utc
+    # Connection aws_pulso: el perfil de ~/.aws (montado en solo lectura). Sin llaves en el código ni aquí.
+    AIRFLOW_CONN_AWS_PULSO: '{"conn_type": "aws", "extra": {"profile_name": "${AWS_PROFILE}", "region_name": "${AWS_REGION}"}}'
+    AWS_CONFIG_FILE: /home/airflow/.aws/config
+    AWS_SHARED_CREDENTIALS_FILE: /home/airflow/.aws/credentials
+    PYTHONPATH: /opt/airflow/src
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./src:/opt/airflow/src:ro
+    - ./sql:/opt/airflow/sql:ro
+    - ./datos_respaldo:/opt/airflow/datos_respaldo:ro
+    - ./tests:/opt/airflow/tests:ro
+    - ./dbt:/opt/airflow/dbt
+    - ${AWS_DIR}:/home/airflow/.aws:ro
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-depends
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      POSTGRES_DB: airflow
+    volumes: [postgres-pulso:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports: ["127.0.0.1:8083:8080"]
+    healthcheck:
+      test:
+        ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: "no"
+    depends_on:
+      <<: *airflow-depends
+      airflow-init: { condition: service_completed_successfully }
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    restart: "no"
+    depends_on:
+      <<: *airflow-depends
+      airflow-init: { condition: service_completed_successfully }
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    restart: "no"
+    depends_on:
+      <<: *airflow-depends
+      airflow-init: { condition: service_completed_successfully }
+
+  # Migra la base, crea el usuario y el pool "coingecko" de 1 hueco (la cuota de la API es por key).
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/logs && chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs
+        /entrypoint airflow version
+        /entrypoint airflow pools set coingecko 1 "Cuota de la API de CoinGecko"
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: airflow
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    user: "0:0"
+
+volumes:
+  postgres-pulso:
