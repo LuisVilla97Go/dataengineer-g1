@@ -51,7 +51,11 @@ def main() -> int:
             if any(p in linea for p in ("FAIL", "SKIP relation", "Got ", "Done.")):
                 print(linea)
         # La demo sale bien solo si falló justo el test de saltos, no por cualquier otro error de dbt
-        resultados = json.loads((copia / "target" / "run_results.json").read_text(encoding="utf-8"))["results"]
+        archivo = copia / "target" / "run_results.json"
+        if not archivo.exists():  # dbt ni llegó a correr (perfil, parseo, dependencias)
+            print(salida.stderr or salida.stdout[-2000:])
+            return 1
+        resultados = json.loads(archivo.read_text(encoding="utf-8"))["results"]
         detectado = any(
             "precio_positivo_y_saltos_imposibles" in r["unique_id"] and r["status"] == "fail" for r in resultados
         )

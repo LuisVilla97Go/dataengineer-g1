@@ -25,7 +25,7 @@
 {% macro default__dia_semana_iso(columna) %}isodow({{ columna }}){% endmacro %}
 
 {# Una fila por hora entre dos columnas de una relación de una sola fila (calendario sin huecos).
-   Athena no acepta una subconsulta dentro de sequence(): se cruza con la relación (medido). #}
+   Athena no acepta una subconsulta dentro de sequence(): se cruza con la relación. #}
 {% macro serie_horas(relacion, desde, hasta) %}{{ return(adapter.dispatch('serie_horas')(relacion, desde, hasta)) }}{% endmacro %}
 {% macro athena__serie_horas(relacion, desde, hasta) %}
     select t.h as hora_utc
