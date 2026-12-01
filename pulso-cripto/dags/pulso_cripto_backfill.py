@@ -9,15 +9,17 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+import requests
 from airflow.providers.amazon.aws.hooks.s3 import S3Hook
 from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
 from airflow.sdk import Param, dag, task
+from airflow.sdk.exceptions import AirflowFailException
 from pulso_comun import AWS_CONN, POOL_COINGECKO, argumentos, bucket
 
 from pulso_cripto import config
 from pulso_cripto.aterrizaje import DestinoS3, Ventana
 from pulso_cripto.cliente import ClienteCoinGecko
-from pulso_cripto.ingesta import aterrizar_backfill
+from pulso_cripto.ingesta import ErrorDeEsquema, aterrizar_backfill
 
 
 @dag(
@@ -27,15 +29,7 @@ from pulso_cripto.ingesta import aterrizar_backfill
     catchup=False,
     max_active_runs=1,
     default_args=argumentos(reintentos=1),
-    params={
-        "dias": Param(
-            30,
-            type="integer",
-            minimum=2,
-            maximum=90,
-            description="Días hacia atrás (horario)",
-        )
-    },
+    params={"dias": Param(30, type="integer", minimum=2, maximum=90, description="Días hacia atrás (horario)")},
     tags=["pulso-cripto", "backfill"],
     doc_md=__doc__,
 )
@@ -47,7 +41,12 @@ def pulso_cripto_backfill():
         ventana = Ventana(fin - timedelta(hours=1), fin)
         destino = DestinoS3(S3Hook(aws_conn_id=AWS_CONN).get_conn(), bucket())
         cliente = ClienteCoinGecko(api_key=config.api_key())
-        metricas = aterrizar_backfill(cliente, destino, ventana, dias=params["dias"])
+        try:
+            metricas = aterrizar_backfill(cliente, destino, ventana, dias=params["dias"])
+        except ErrorDeEsquema as e:
+            raise AirflowFailException(f"La API cambió su esquema: {e}") from e
+        except requests.HTTPError as e:
+            raise AirflowFailException(f"CoinGecko rechazó la llamada: {e}") from e
         return {**metricas, "dt": ventana.inicio.date().isoformat()}
 
     historia = aterrizar_historia()

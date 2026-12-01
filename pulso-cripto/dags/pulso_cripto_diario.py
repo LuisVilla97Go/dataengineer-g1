@@ -5,6 +5,8 @@
 
 - Corre a las 00:30 UTC sobre el día que terminó. A mano: {"desde": "AAAA-MM-DD", "hasta": "AAAA-MM-DD"}.
 - Glue y dbt tienen retries=0: cada intento cobra.
+- La frescura de bronze solo se exige en la corrida programada: un reproceso a mano (o el backfill) puede
+  correr justo después de tener Airflow apagado, cuando la última foto todavía es vieja.
 """
 
 from __future__ import annotations
@@ -120,7 +122,10 @@ def pulso_cripto_diario():
 
     frescura_bronze = BashOperator(
         task_id="frescura_bronze",
-        bash_command=f"{DBT} source freshness {DBT_OPCIONES} --select source:bronze",
+        bash_command=(
+            "{% if params.desde %}echo 'Reproceso a mano: la frescura se exige solo en la corrida programada'"
+            "{% else %}" + f"{DBT} source freshness {DBT_OPCIONES} --select source:bronze" + "{% endif %}"
+        ),
         env={"DBT_TARGET": "prod"},
         append_env=True,
         retries=0,

@@ -60,6 +60,12 @@ def test_la_foto_programada_no_usa_el_respaldo(bolsa):
     assert dag_de(bolsa, "pulso_cripto_horario").params["modo"] == "api"
 
 
+def test_la_frescura_no_frena_un_reproceso(bolsa):
+    # Tras tener Airflow apagado, la última foto es vieja: un reproceso a mano no debe quedar bloqueado.
+    comando = dag_de(bolsa, "pulso_cripto_diario").get_task("frescura_bronze").bash_command
+    assert "params.desde" in comando and "source freshness" in comando
+
+
 def test_lo_que_cobra_no_se_reintenta_solo(bolsa):
     dag = dag_de(bolsa, "pulso_cripto_diario")
     assert dag.get_task("silver_glue").retries == 0
