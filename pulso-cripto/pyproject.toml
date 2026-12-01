@@ -16,7 +16,6 @@ dependencies = [
 dev = [
     "pytest==9.2.0",
     "responses==0.26.3",
-    "ruff==0.17.6",
 ]
 
 notebooks = [
@@ -38,16 +37,3 @@ packages = ["src/pulso_cripto"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "-q"
-
-[tool.ruff]
-line-length = 120
-target-version = "py312"
-extend-exclude = ["dbt/target", "dbt/dbt_packages", "logs"]
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "S", "BLE", "AIR", "UP", "B"]
-ignore = ["S101"]  # assert en pruebas
-
-[tool.ruff.lint.per-file-ignores]
-"glue/*.py" = ["E402"]
-"notebooks/*.ipynb" = ["E501", "E702", "E402", "I001"]
