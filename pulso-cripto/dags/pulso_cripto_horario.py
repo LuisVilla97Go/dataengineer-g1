@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import requests
 from airflow.providers.amazon.aws.hooks.s3 import S3Hook
 from airflow.sdk import Asset, Param, dag, task
 from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
@@ -55,6 +56,9 @@ def pulso_cripto_horario():
             raise AirflowSkipException(str(e)) from e
         except ingesta.ErrorDeEsquema as e:
             raise AirflowFailException(f"La API cambió su esquema: {e}") from e  # reintentar no lo arregla
+        except requests.HTTPError as e:
+            # 429 y 5xx ya los reintentó el cliente; lo que llega aquí es un 4xx (key mala, ruta mala)
+            raise AirflowFailException(f"CoinGecko rechazó la llamada: {e}") from e
 
     aterrizar_foto()
 
