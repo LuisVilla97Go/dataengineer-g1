@@ -1,0 +1,13 @@
+# Las reglas por defecto detectan una key por el contexto (la palabra "key" cerca): `clave = "CG-..."`
+# se les escapa. Esta regla busca el formato de la key de CoinGecko.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "coingecko-api-key"
+description = "Key de la API de CoinGecko"
+regex = '''\bCG-[A-Za-z0-9]{16,}'''
+
+[allowlist]
+description = "Key falsa de las pruebas (responses intercepta todo)"
+regexes = ['''CG-prueba-no-real''']
