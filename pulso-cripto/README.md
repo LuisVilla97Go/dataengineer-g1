@@ -12,7 +12,7 @@ los transforma hasta un modelo estrella que se consulta con SQL en Athena.
 
 **Autor:** Luis Antonio Villavicencio Villalobos
 
-**Datos cargados:** 7 600 horas-moneda (2026-10-28 → 2026-12-01 UTC): la historia horaria de 10
+**Datos cargados:** 7 650 horas-moneda (2026-10-28 → 2026-12-01 UTC): la historia horaria de 10
 monedas y las fotos de las 50 primeras. 0 filas en cuarentena.
 
 > Proyecto final del bootcamp de Ingeniería de Datos (Tecsup) · Proyecto 05.
@@ -128,7 +128,7 @@ Las preguntas 1 a 3 vienen del enunciado. Las 4 y 5 son nuestras: salieron al mi
 ### 4. ¿Las monedas estables realmente valen 1 USD?
 
 (Una moneda estable promete valer siempre 1 USD. Se mide cuánto se aleja de ese valor cada hora;
-«fuera» = más de 0,1 % de diferencia.) Modelo: `resp_monedas_estables`, 728 horas por moneda.
+«fuera» = más de 0,1 % de diferencia.) Modelo: `resp_monedas_estables`, 729 horas por moneda.
 
 | Moneda   | Precio mínimo | Precio máximo | Desvío máximo | % de horas fuera |
 | -------- | ------------: | ------------: | ------------: | ---------------: |
@@ -216,6 +216,9 @@ donde se comprueba:
    reintentos con backoff, tiempos máximos y parámetros por fecha. → `dags/`
 
 ## Capas y modelo de datos
+
+Es la arquitectura medallion: **bronze** guarda el dato tal cual llegó, **silver** lo limpia y
+lo tipa, y **gold** lo deja listo para preguntar.
 
 | Capa   | Ubicación en S3 · tabla                                                                     | Formato                            | Escribe         | Una fila es…                                                                                  |
 | ------ | ------------------------------------------------------------------------------------------- | ---------------------------------- | --------------- | --------------------------------------------------------------------------------------------- |
@@ -316,7 +319,7 @@ el aviso se perdería sin error.
 | Qué se probó                                                                                                           | Resultado                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Carga completa: backfill de 30 días + Glue + `dbt build` en Athena                                                     | 7 210 puntos de 10 monedas en 10 s; Glue en 109 s con 0 filas en cuarentena; dbt sin errores                                                                                                               |
-| **Idempotencia y reproceso:** reprocesar el 27/11 con el DAG diario (el 01/12)                                         | 8/8 tareas en `success`; dbt recalcula 7 500 moneda-horas con `MERGE`; `controles` encuentra las 7 350 moneda-horas de silver en gold; `fct_precio_hora` tiene 7 600 filas antes y después                 |
+| **Idempotencia y reproceso:** el DAG diario sobre el 27/11–01/12, y el 27/11 desde el notebook 03 (01/12) | DAG: 8/8 tareas, dbt recalcula 7 650 moneda-horas con `MERGE` y `controles` no encuentra faltantes en gold. Notebook 03: recalcula 7 450 y `fct_precio_hora` tiene 7 650 filas antes y después |
 | **Idempotencia de bronze:** aterrizar dos veces la misma hora                                                          | En el bucket real, con `DestinoS3`: la 1.ª escritura devuelve `True`, la 2.ª recibe `412` y devuelve `False`; queda 1 objeto con el contenido de la primera. En la CI lo vigila `test_s3_412_es_ya_estaba` |
 | **Dato saboteado:** precio de Bitcoin × 3 en 4 horas sueltas, en una copia temporal (`scripts/demo_dato_saboteado.py`) | `precio_positivo_y_saltos_imposibles` falla con 8 filas (`PASS=30 ERROR=1 SKIP=13`); las 4 respuestas que usan retornos y sus 9 tests se saltan                                                            |
 | **Reproceso desde bronze** tras corregir un bug del Glue Job (2026-11-30)                                                 | Glue sobre 27/11–01/12 en 95 s, sin llamar a la API; `extraido_en` con valor en todas las filas de silver; gold pasa de 7 250 a 7 400 filas                                                                |
@@ -610,8 +613,8 @@ Lo que se corrió para comprobar lo que dice este README, entre el 2026-11-27 y 
 - **Orquestación:** los tres DAGs en Airflow: el diario, 8/8 tareas en `success` (231 s), y con
   un día sin datos en bronze, `hay_bronze` en `failed` y Glue sin lanzar; el backfill en `success`; el
   horario, una hora vieja en `skipped` y una programada en `success`. También el reproceso del
-  27/11: dbt recalcula 7 500 moneda-horas, `controles` no encuentra faltantes en gold y el hecho
-  queda con las mismas filas antes y después.
+  27/11 al 01/12: dbt recalcula 7 650 moneda-horas, `controles` no encuentra faltantes en gold y
+  el hecho queda con las mismas filas antes y después.
 - **Pruebas:** `uv run pytest` (28), `tests/test_dags.py` (10/10) y los cinco jobs de la CI en
   GitHub Actions.
 - **Calidad:** `scripts/demo_dato_saboteado.py`: el test falla y las respuestas que usan
