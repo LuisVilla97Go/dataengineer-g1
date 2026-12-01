@@ -38,11 +38,7 @@ log = logging.getLogger(__name__)
     dagrun_timeout=timedelta(hours=1),
     default_args=argumentos(reintentos=1),
     params={
-        "desde": Param(
-            None,
-            **FECHA,
-            description="Reprocesar desde (AAAA-MM-DD). Vacío = el día del run",
-        ),
+        "desde": Param(None, **FECHA, description="Reprocesar desde (AAAA-MM-DD). Vacío = el día del run"),
         "hasta": Param(None, **FECHA, description="Reprocesar hasta (inclusive)"),
     },
     tags=["pulso-cripto", "transformacion"],
@@ -52,9 +48,7 @@ def pulso_cripto_diario():
     @task
     def preparar_catalogo() -> int:
         """Tablas externas de raw y silver con proyección de particiones (DDL idempotente, sin costo)."""
-        return athena.preparar_catalogo(
-            AthenaHook(aws_conn_id=AWS_CONN).get_conn(), workgroup(), bucket()
-        )
+        return athena.preparar_catalogo(AthenaHook(aws_conn_id=AWS_CONN).get_conn(), workgroup(), bucket())
 
     @task
     def rango(params=None, data_interval_start=None, dag_run=None) -> dict:
@@ -72,12 +66,8 @@ def pulso_cripto_diario():
     @task
     def hay_crudo(rango: dict) -> dict:
         """Si ningún día del rango tiene crudo, falla antes de lanzar (y pagar) Glue."""
-        desde, hasta = date.fromisoformat(rango["desde"]), date.fromisoformat(
-            rango["hasta"]
-        )
-        faltan = dias_sin_crudo(
-            S3Hook(aws_conn_id=AWS_CONN).get_conn(), bucket(), desde, hasta
-        )
+        desde, hasta = date.fromisoformat(rango["desde"]), date.fromisoformat(rango["hasta"])
+        faltan = dias_sin_crudo(S3Hook(aws_conn_id=AWS_CONN).get_conn(), bucket(), desde, hasta)
         dias = (hasta - desde).days + 1
         if len(faltan) == dias:
             raise AirflowFailException(
@@ -85,10 +75,7 @@ def pulso_cripto_diario():
                 "(¿Airflow apagado?). Rellena el hueco con pulso_cripto_backfill; Glue no se lanzó."
             )
         if faltan:
-            log.warning(
-                "Días sin crudo (Glue procesa el resto): %s",
-                [d.isoformat() for d in faltan],
-            )
+            log.warning("Días sin crudo (Glue procesa el resto): %s", [d.isoformat() for d in faltan])
         return {"dias": dias, "sin_crudo": [d.isoformat() for d in faltan]}
 
     r = rango()
@@ -128,9 +115,7 @@ def pulso_cripto_diario():
         )[0]["n"]
         n_validas, n_apartadas = int(validas or 0), int(apartadas or 0)
         if n_validas == 0:
-            raise AirflowFailException(
-                f"Silver vacío para {rango}: ¿llegó crudo esos días?"
-            )
+            raise AirflowFailException(f"Silver vacío para {rango}: ¿llegó crudo esos días?")
         return {"validas": n_validas, "cuarentena": n_apartadas}
 
     frescura_raw = BashOperator(
@@ -145,7 +130,12 @@ def pulso_cripto_diario():
         task_id="dbt_build",
         # Los unit tests corren en la CI (DuckDB): en Athena fallan por la precisión de timestamp(6).
         bash_command=f"{DBT} build {DBT_OPCIONES} --exclude-resource-type unit_test",
-        env={"DBT_TARGET": "prod"},
+        # El rango le dice a fct_precio_hora qué días de silver recalcular, aunque sean viejos.
+        env={
+            "DBT_TARGET": "prod",
+            "PULSO_REPROCESO_DESDE": "{{ ti.xcom_pull(task_ids='rango')['desde'] }}",
+            "PULSO_REPROCESO_HASTA": "{{ ti.xcom_pull(task_ids='rango')['hasta'] }}",
+        },
         append_env=True,
         retries=0,
         execution_timeout=timedelta(minutes=20),
@@ -153,29 +143,31 @@ def pulso_cripto_diario():
 
     @task
     def controles(rango: dict) -> dict:
-        """Gold tiene datos de las últimas 24 h."""
+        """Cada moneda-hora que silver tiene para el rango procesado está en gold."""
         fila = athena.consultar(
             AthenaHook(aws_conn_id=AWS_CONN).get_conn(),
             """
-            select count(*) as filas, count(distinct moneda_id) as monedas,
-                   count(distinct hora_utc) as horas, max(hora_utc) as ultima_hora
-            from pulso_cripto_gold.fct_precio_hora
-            where hora_utc >= date_add('day', -1, current_timestamp)
+            select count(*) as horas_silver,
+                   count_if(g.moneda_id is null) as faltan_en_gold,
+                   count(distinct s.moneda_id) as monedas
+            from (
+                select distinct moneda_id, date_trunc('hour', observado_en) as hora_utc
+                from pulso_cripto_silver.observaciones
+                where dt_ingesta between ? and ?
+            ) s
+            left join pulso_cripto_gold.fct_precio_hora g
+                on g.moneda_id = s.moneda_id and g.hora_utc = s.hora_utc
             """,
             workgroup(),
+            [f"'{rango['desde']}'", f"'{rango['hasta']}'"],
         )[0]
-        if int(fila["filas"] or 0) == 0:
-            raise AirflowFailException("Gold no tiene datos de las últimas 24 h")
+        if int(fila["horas_silver"] or 0) == 0:
+            raise AirflowFailException(f"Silver no tiene filas para {rango}")
+        if int(fila["faltan_en_gold"] or 0) > 0:
+            raise AirflowFailException(f"Gold no recibió {fila['faltan_en_gold']} moneda-horas de silver ({rango})")
         return fila
 
-    (
-        [preparar_catalogo(), crudo]
-        >> silver_glue
-        >> validar_silver(r)
-        >> frescura_raw
-        >> dbt_build
-        >> controles(r)
-    )
+    [preparar_catalogo(), crudo] >> silver_glue >> validar_silver(r) >> frescura_raw >> dbt_build >> controles(r)
 
 
 pulso_cripto_diario()

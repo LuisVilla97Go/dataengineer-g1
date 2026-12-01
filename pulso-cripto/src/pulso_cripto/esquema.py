@@ -4,6 +4,7 @@ Un campo puede admitir varios tipos (current_price llega entero para Bitcoin y d
 """
 
 from __future__ import annotations
+
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -55,18 +56,14 @@ class Diferencias:
         return bool(self.faltan or self.cambian_tipo)
 
 
-def comparar(
-    requeridos: Mapping[str, set[str]], filas: list[Mapping[str, Any]]
-) -> Diferencias:
+def comparar(requeridos: Mapping[str, set[str]], filas: list[Mapping[str, Any]]) -> Diferencias:
     vista = huella(filas)
     dif = Diferencias()
     for campo, permitidos in requeridos.items():
-        if campo not in vista:
+        # Se revisa moneda por moneda: basta que a una le falte el campo
+        if campo not in vista or any(campo not in fila for fila in filas):
             dif.faltan.append(campo)
         elif not vista[campo] <= permitidos:
-            dif.cambian_tipo[campo] = (
-                "|".join(sorted(permitidos)),
-                "|".join(sorted(vista[campo])),
-            )
+            dif.cambian_tipo[campo] = ("|".join(sorted(permitidos)), "|".join(sorted(vista[campo])))
     dif.nuevos = sorted(set(vista) - set(requeridos))
     return dif

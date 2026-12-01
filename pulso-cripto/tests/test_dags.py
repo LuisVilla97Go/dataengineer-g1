@@ -15,11 +15,7 @@ import pytest
 from airflow.dag_processing.dagbag import DagBag
 from airflow.timetables.interval import CronDataIntervalTimetable
 
-CARPETA = Path(
-    os.environ.get(
-        "AIRFLOW__CORE__DAGS_FOLDER", Path(__file__).resolve().parents[1] / "dags"
-    )
-)
+CARPETA = Path(os.environ.get("AIRFLOW__CORE__DAGS_FOLDER", Path(__file__).resolve().parents[1] / "dags"))
 
 
 @pytest.fixture(scope="module")
@@ -40,16 +36,10 @@ def test_sin_errores_de_importacion(bolsa):
 
 
 def test_estan_los_tres_dags(bolsa):
-    assert {
-        "pulso_cripto_horario",
-        "pulso_cripto_diario",
-        "pulso_cripto_backfill",
-    } <= set(bolsa.dag_ids)
+    assert {"pulso_cripto_horario", "pulso_cripto_diario", "pulso_cripto_backfill"} <= set(bolsa.dag_ids)
 
 
-@pytest.mark.parametrize(
-    "dag_id", ["pulso_cripto_horario", "pulso_cripto_diario", "pulso_cripto_backfill"]
-)
+@pytest.mark.parametrize("dag_id", ["pulso_cripto_horario", "pulso_cripto_diario", "pulso_cripto_backfill"])
 def test_reglas_del_equipo(bolsa, dag_id):
     dag = dag_de(bolsa, dag_id)
     assert "pulso-cripto" in dag.tags
@@ -63,6 +53,11 @@ def test_reglas_del_equipo(bolsa, dag_id):
 def test_ventana_no_vacia(bolsa, dag_id):
     """En Airflow 3 un cron simple deja data_interval_start == data_interval_end."""
     assert isinstance(dag_de(bolsa, dag_id).timetable, CronDataIntervalTimetable)
+
+
+def test_la_foto_programada_no_usa_el_respaldo(bolsa):
+    # Si el respaldo ocupa la ruta de la hora, el reintento ya no puede guardar la foto real.
+    assert dag_de(bolsa, "pulso_cripto_horario").params["modo"] == "api"
 
 
 def test_lo_que_cobra_no_se_reintenta_solo(bolsa):

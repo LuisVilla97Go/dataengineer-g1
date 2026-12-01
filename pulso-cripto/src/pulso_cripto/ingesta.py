@@ -1,20 +1,18 @@
 """La foto horaria y el backfill histórico. Devuelven métricas pequeñas (van por XCom), nunca datos."""
 
 from __future__ import annotations
+
 import json
 import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
 import requests
+
 from pulso_cripto import config, esquema
 from pulso_cripto.aterrizaje import Destino, Ventana, lineas_jsonl, ruta_raw
-from pulso_cripto.cliente import (
-    ClienteCoinGecko,
-    ErrorDeContrato,
-    ErrorReintentable,
-    Respuesta,
-)
+from pulso_cripto.cliente import ClienteCoinGecko, ErrorDeContrato, ErrorReintentable, Respuesta
 
 log = logging.getLogger(__name__)
 
@@ -43,9 +41,7 @@ def leer_respaldo(carpeta: Path, nombre: str) -> Respuesta:
     )
 
 
-def _revisar_esquema(
-    requeridos: dict[str, set[str]], filas: list[dict[str, Any]]
-) -> list[str]:
+def _revisar_esquema(requeridos: dict[str, set[str]], filas: list[dict[str, Any]]) -> list[str]:
     dif = esquema.comparar(requeridos, filas)
     if dif.rompe:
         raise ErrorDeEsquema(f"faltan={dif.faltan} cambian_tipo={dif.cambian_tipo}")
@@ -58,7 +54,7 @@ def aterrizar_foto(
     cliente: ClienteCoinGecko | None,
     destino: Destino,
     ventana: Ventana,
-    modo: str = "auto",
+    modo: str = "api",
     carpeta_respaldo: Path | None = None,
     ahora: datetime | None = None,
 ) -> dict[str, Any]:
@@ -92,18 +88,10 @@ def aterrizar_foto(
         modo_usado = "respaldo"
 
     nuevos = _revisar_esquema(esquema.REQUERIDOS_MERCADOS, respuesta.datos)
-    clave, contenido, n = lineas_jsonl(
-        respuesta, config.ENDPOINT_MERCADOS, ventana, modo_usado
-    )
+    clave, contenido, n = lineas_jsonl(respuesta, config.ENDPOINT_MERCADOS, ventana, modo_usado)
     ruta = ruta_raw(config.ENDPOINT_MERCADOS, ventana, clave)
     escrito = destino.escribir_si_no_existe(ruta, contenido)
-    log.info(
-        "%s %s (%d monedas, modo %s)",
-        "Escrito" if escrito else "Ya estaba",
-        ruta,
-        n,
-        modo_usado,
-    )
+    log.info("%s %s (%d monedas, modo %s)", "Escrito" if escrito else "Ya estaba", ruta, n, modo_usado)
     return {
         "ruta": ruta,
         "clave_lote": clave,
@@ -127,31 +115,17 @@ def aterrizar_backfill(
     Una respuesta por moneda, tal cual llegó. Los puntos llevan su propio instante: silver los ubica en su hora.
     """
     if not 2 <= dias <= config.DIAS_BACKFILL_MAX:
-        raise ValueError(
-            f"dias debe estar entre 2 y {config.DIAS_BACKFILL_MAX} (granularidad horaria)"
-        )
+        raise ValueError(f"dias debe estar entre 2 y {config.DIAS_BACKFILL_MAX} (granularidad horaria)")
     hasta = ventana_run.fin
     desde = hasta - timedelta(days=dias)
     archivos, puntos, escritos = [], 0, 0
     for moneda in monedas:
         respuesta = cliente.grafico_rango(moneda, desde, hasta)
         _revisar_esquema(esquema.REQUERIDOS_GRAFICO, [respuesta.datos])
-        clave, contenido, _ = lineas_jsonl(
-            respuesta, config.ENDPOINT_GRAFICO, ventana_run, "api", recurso=moneda
-        )
+        clave, contenido, _ = lineas_jsonl(respuesta, config.ENDPOINT_GRAFICO, ventana_run, "api", recurso=moneda)
         ruta = ruta_raw(config.ENDPOINT_GRAFICO, ventana_run, clave)
         escritos += destino.escribir_si_no_existe(ruta, contenido)
         puntos += len(respuesta.datos["prices"])
         archivos.append(ruta)
-    log.info(
-        "Backfill de %d monedas, %d puntos, %d archivos nuevos",
-        len(monedas),
-        puntos,
-        escritos,
-    )
-    return {
-        "archivos": len(archivos),
-        "escritos": escritos,
-        "puntos": puntos,
-        "desde": desde.isoformat(),
-    }
+    log.info("Backfill de %d monedas, %d puntos, %d archivos nuevos", len(monedas), puntos, escritos)
+    return {"archivos": len(archivos), "escritos": escritos, "puntos": puntos, "desde": desde.isoformat()}

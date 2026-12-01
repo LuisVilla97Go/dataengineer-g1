@@ -4,6 +4,7 @@ La ruta sale de la ventana del run, y S3 no sobrescribe (IfNoneMatch): repetir u
 """
 
 from __future__ import annotations
+
 import gzip
 import hashlib
 import json
@@ -12,7 +13,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
+
 from botocore.exceptions import ClientError
+
 from pulso_cripto import config
 from pulso_cripto.cliente import Respuesta
 
@@ -37,9 +40,7 @@ class Ventana:
         return f"dt={self.inicio:%Y-%m-%d}/hora={self.inicio:%H}"
 
 
-def clave_lote(
-    endpoint: str, params: dict[str, Any], ventana: Ventana, recurso: str = ""
-) -> str:
+def clave_lote(endpoint: str, params: dict[str, Any], ventana: Ventana, recurso: str = "") -> str:
     """Fuente + endpoint + params canónicos + ventana (+ recurso). Mismo pedido → misma clave."""
     if PARAMS_PROHIBIDOS & {k.lower() for k in params}:
         raise ValueError("Una key de la API llegó a los params: debe ir en la cabecera")
@@ -79,26 +80,17 @@ def lineas_jsonl(
         "_modo": modo,  # api | respaldo (plan B sin internet)
         "_recurso": recurso,
     }
-    registros = (
-        respuesta.datos if isinstance(respuesta.datos, list) else [respuesta.datos]
-    )
-    texto = "".join(
-        json.dumps({**meta, "registro": r}, ensure_ascii=False) + "\n"
-        for r in registros
-    )
+    registros = respuesta.datos if isinstance(respuesta.datos, list) else [respuesta.datos]
+    texto = "".join(json.dumps({**meta, "registro": r}, ensure_ascii=False) + "\n" for r in registros)
     # mtime=0: el mismo contenido produce los mismos bytes comprimidos
     return clave, gzip.compress(texto.encode("utf-8"), mtime=0), len(registros)
 
 
 def ruta_raw(endpoint: str, ventana: Ventana, clave: str) -> str:
-    return (
-        f"{config.PREFIJO_RAW}/endpoint={endpoint}/{ventana.particion}/{clave}.jsonl.gz"
-    )
+    return f"{config.PREFIJO_RAW}/endpoint={endpoint}/{ventana.particion}/{clave}.jsonl.gz"
 
 
-def dias_sin_crudo(
-    cliente_s3: Any, bucket: str, desde: date, hasta: date
-) -> list[date]:
+def dias_sin_crudo(cliente_s3: Any, bucket: str, desde: date, hasta: date) -> list[date]:
     """Días del rango sin ningún archivo raw. Se revisa antes de lanzar (y pagar) Glue."""
     faltan = []
     dia = desde
@@ -106,9 +98,7 @@ def dias_sin_crudo(
         hay = False
         for endpoint in (config.ENDPOINT_MERCADOS, config.ENDPOINT_GRAFICO):
             prefijo = f"{config.PREFIJO_RAW}/endpoint={endpoint}/dt={dia:%Y-%m-%d}/"
-            if cliente_s3.list_objects_v2(Bucket=bucket, Prefix=prefijo, MaxKeys=1).get(
-                "KeyCount", 0
-            ):
+            if cliente_s3.list_objects_v2(Bucket=bucket, Prefix=prefijo, MaxKeys=1).get("KeyCount", 0):
                 hay = True
                 break
         if not hay:
@@ -158,10 +148,8 @@ class DestinoS3:
         except ClientError as e:
             codigo = e.response.get("Error", {}).get("Code", "")
             estado = e.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-            if estado == 412 or codigo in {
-                "PreconditionFailed",
-                "ConditionalRequestConflict",
-            }:
+            # 412: el archivo ya existe. Un 409 (escritura simultánea) no confirma nada: se relanza y Airflow reintenta
+            if estado == 412 or codigo == "PreconditionFailed":
                 return False
             raise
         return True
