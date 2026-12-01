@@ -413,6 +413,10 @@ uv sync
 uv run pytest
 ```
 
+Sin uv, `requirements.txt` trae las mismas versiones con sus hashes:
+`pip install --require-hashes -r requirements.txt` y luego `pytest`. Se regenera desde el lock
+con `uv export --format requirements.txt --no-emit-project -o requirements.txt`.
+
 ### 3. Airflow
 
 ```powershell
