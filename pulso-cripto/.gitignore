@@ -1,0 +1,29 @@
+# Secretos y estado (el estado de Terraform lleva el ID de la cuenta y los ARN)
+.env
+*.tfstate
+*.tfstate.*
+*.tfplan
+.terraform/
+.terraform.lock.hcl.bak
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# dbt
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml
+*.duckdb
+*.duckdb.wal
+
+# Airflow
+logs/
+airflow/logs/
+
+# Varios
+lago_local/
+*.tmp
