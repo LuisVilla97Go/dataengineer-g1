@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: resp_volatilidad_semanal
+    description: "P1: la moneda más volátil de cada semana (puesto_volatilidad = 1)."
+    columns:
+      - name: moneda_id
+        data_tests: [not_null]
+      - name: volatilidad_horaria_pct
+        data_tests: [not_null]
+  - name: resp_volumen_anticipa_precio
+    description: "P2: correlación del cambio de volumen en t con el movimiento del precio en t+1, por moneda."
+    columns:
+      - name: moneda_id
+        data_tests: [unique, not_null]
+  - name: resp_hora_del_dia
+    description: "P3: retorno medio y volatilidad por hora del día (Lima). puesto_mejor/puesto_peor = 1."
+    columns:
+      - name: hora_del_dia_lima
+        data_tests: [unique, not_null]
+  - name: resp_monedas_estables
+    description: "P4: cuánto se alejan de 1 USD las monedas estables (Tether y USD Coin)."
+    columns:
+      - name: moneda_id
+        data_tests: [unique, not_null]
+      - name: desvio_maximo_pct
+        data_tests: [not_null]
+  - name: resp_correlacion_bitcoin
+    description: "P5: correlación del retorno horario de cada moneda con el de Bitcoin."
+    columns:
+      - name: moneda_id
+        data_tests: [unique, not_null]
+      - name: corr_con_bitcoin
+        data_tests: [not_null]

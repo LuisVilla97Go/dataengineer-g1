@@ -1,0 +1,45 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Crudo de CoinGecko tal cual llegó (JSON Lines). Lo escribe la ingesta horaria.
+    schema: pulso_cripto_raw
+    tables:
+      - name: coins_markets
+        description: Foto horaria de /coins/markets, una línea por moneda.
+        config:
+          # Si la API dejó de responder, se ve aquí antes que en el dashboard.
+          loaded_at_field: "from_iso8601_timestamp(_extraido_en)"
+          freshness:
+            warn_after: {count: 2, period: hour}
+            error_after: {count: 6, period: hour}
+
+  - name: silver
+    description: Observaciones tipadas (Glue Job PySpark). Una fila = una moneda observada en un instante.
+    schema: pulso_cripto_silver
+    tables:
+      - name: observaciones
+        config:
+          meta:
+            # Solo DuckDB (CI): Athena ignora esto y lee la tabla del catálogo.
+            external_location: "read_parquet('fixtures/silver/observaciones/**/*.parquet', hive_partitioning = true)"
+        columns:
+          - name: moneda_id
+            data_tests: [not_null]
+          - name: observado_en
+            data_tests: [not_null]
+          # Sin esta fecha el incremental de fct_precio_hora no ve las horas nuevas (pasó: ver README)
+          - name: extraido_en
+            data_tests: [not_null]
+          - name: precio_usd
+            data_tests: [not_null]
+          - name: origen
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: [snapshot, backfill]
+      - name: cuarentena
+        description: Filas que no pasaron la calidad, con el motivo. No se tiran, se apartan.
+        config:
+          meta:
+            external_location: "read_parquet('fixtures/silver/cuarentena/**/*.parquet', hive_partitioning = true)"

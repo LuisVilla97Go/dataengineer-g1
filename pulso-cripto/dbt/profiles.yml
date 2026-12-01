@@ -1,0 +1,20 @@
+# Sin secretos: las llaves quedan en ~/.aws (perfil) o en el rol de la máquina.
+pulso_cripto:
+  target: "{{ env_var('DBT_TARGET', 'prod') }}"
+  outputs:
+    prod:
+      type: athena
+      region_name: "{{ env_var('AWS_REGION', 'us-east-2') }}"
+      aws_profile_name: "{{ env_var('AWS_PROFILE') }}"
+      database: awsdatacatalog
+      schema: pulso_cripto_gold
+      work_group: "{{ env_var('PULSO_WORKGROUP') }}"
+      s3_staging_dir: "s3://{{ env_var('PULSO_BUCKET') }}/athena-results/dbt/"
+      s3_data_dir: "s3://{{ env_var('PULSO_BUCKET') }}/gold/"
+      s3_data_naming: schema_table_unique
+      threads: 4
+      num_retries: 1
+    ci:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'ci.duckdb') }}"
+      threads: 4
