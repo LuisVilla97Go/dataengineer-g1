@@ -1,0 +1,113 @@
+# CI de Pulso cripto: va en la raíz del repositorio (.github/workflows/pulso-cripto.yml) y trabaja
+# sobre la carpeta pulso-cripto/. No usa AWS ni secretos.
+name: pulso-cripto
+
+on:
+  push:
+    paths: ["pulso-cripto/**", ".github/workflows/pulso-cripto.yml"]
+  pull_request:
+    paths: ["pulso-cripto/**", ".github/workflows/pulso-cripto.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pulso-cripto-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  AIRFLOW_VERSION: "3.3.2"
+
+defaults:
+  run:
+    working-directory: pulso-cripto
+
+jobs:
+  python:
+    name: pytest sin red
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: pulso-cripto/uv.lock
+      - run: uv sync --locked
+      - run: uv run pytest
+
+  dags:
+    name: importación y reglas de los DAGs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Airflow con sus constraints
+        run: |
+          uv venv .venv-airflow
+          uv pip install --python .venv-airflow "apache-airflow==${AIRFLOW_VERSION}" \
+            "apache-airflow-providers-amazon==9.36.0" pytest==9.2.0 responses==0.26.3 \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+      - name: DagBag
+        env:
+          AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+          AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/pulso-cripto/dags
+          PYTHONPATH: ${{ github.workspace }}/pulso-cripto/src
+        run: .venv-airflow/bin/python -m pytest tests/test_dags.py -p no:cacheprovider
+
+  dbt:
+    name: dbt build en DuckDB (con unit tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: pulso-cripto/dbt
+    env:
+      DBT_TARGET: ci
+      DBT_DUCKDB_PATH: ci.duckdb
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv venv && uv pip install dbt-core==1.12.7 dbt-duckdb==1.11.1
+      - run: .venv/bin/dbt parse --profiles-dir .
+      - run: .venv/bin/dbt build --profiles-dir .
+
+  terraform:
+    name: terraform fmt y validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: pulso-cripto/infra
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.2
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  secretos:
+    name: escaneo de secretos (solo pulso-cripto/)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Historial de git limitado a esta carpeta: los ejercicios del resto del curso no se revisan aquí.
+      - name: gitleaks
+        working-directory: .
+        run: >
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.28.0
+          git /repo --log-opts="--all -- pulso-cripto"
+          --config /repo/pulso-cripto/.gitleaks.toml --redact --no-banner
