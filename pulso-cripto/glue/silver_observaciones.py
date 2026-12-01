@@ -113,6 +113,11 @@ def aplanar_mercados(df: DataFrame) -> DataFrame:
     )
 
 
+def _par(col: str, i: int) -> F.Column:
+    # F.get devuelve nulo si falta el elemento; con [] y ANSI activo, un par incompleto tumbaría el job
+    return F.get(F.col(col), i)
+
+
 def aplanar_grafico(df: DataFrame) -> DataFrame:
     """Arreglos paralelos → una fila por instante. Si los instantes no coinciden, el punto va a cuarentena."""
     z = df.select(
@@ -123,26 +128,30 @@ def aplanar_grafico(df: DataFrame) -> DataFrame:
         _dt_de_ruta().alias("dt_ingesta"),
         F.explode(F.arrays_zip("registro.prices", "registro.market_caps", "registro.total_volumes")).alias("p"),
     )
+    instante_precio = _par("p.prices", 0)
+    instante_cap = _par("p.market_caps", 0)
+    instante_volumen = _par("p.total_volumes", 0)
     return z.select(
         F.col("_recurso").alias("moneda_id"),
         F.lit(None).cast("string").alias("simbolo"),
         F.lit(None).cast("string").alias("nombre"),
         F.lit(None).cast("int").alias("ranking"),
-        F.col("p.prices")[1].alias("precio_usd"),
-        F.col("p.market_caps")[1].alias("market_cap_usd"),
-        F.col("p.total_volumes")[1].alias("volumen_24h_usd"),
-        F.timestamp_millis(F.col("p.prices")[0].cast("long")).alias("observado_en"),
+        _par("p.prices", 1).alias("precio_usd"),
+        _par("p.market_caps", 1).alias("market_cap_usd"),
+        _par("p.total_volumes", 1).alias("volumen_24h_usd"),
+        F.timestamp_millis(instante_precio.cast("long")).alias("observado_en"),
         F.lit("backfill").alias("origen"),
         F.col("_modo").alias("modo"),
         _ts("_extraido_en").alias("extraido_en"),
         F.col("_clave_lote").alias("clave_lote"),
         "dt_ingesta",
         (
-            # Si un arreglo es más corto, arrays_zip rellena con nulo: ese punto también está desalineado
-            F.col("p.market_caps").isNull()
-            | F.col("p.total_volumes").isNull()
-            | (F.col("p.prices")[0] != F.col("p.market_caps")[0])
-            | (F.col("p.prices")[0] != F.col("p.total_volumes")[0])
+            # Un instante que falta (arreglo más corto o par incompleto) también cuenta como desalineado
+            instante_precio.isNull()
+            | instante_cap.isNull()
+            | instante_volumen.isNull()
+            | (instante_precio != instante_cap)
+            | (instante_precio != instante_volumen)
         ).alias("_desalineado"),
     )
 
@@ -170,8 +179,12 @@ def separar_calidad(df: DataFrame) -> tuple[DataFrame, DataFrame]:
 
 
 def deduplicar_lote(df: DataFrame) -> DataFrame:
-    """Dentro del rango: la misma moneda, instante y origen una sola vez (la extracción más reciente)."""
-    w = Window.partitionBy("moneda_id", "observado_en", "origen").orderBy(
+    """Dentro de cada día: la misma moneda, instante y origen una sola vez (la extracción más reciente).
+
+    Por día y no por rango: así el contenido de un día no depende de cuántos días se reprocesen juntos.
+    Entre días deduplica gold.
+    """
+    w = Window.partitionBy("dt_ingesta", "moneda_id", "observado_en", "origen").orderBy(
         F.col("extraido_en").desc_nulls_last(), F.col("clave_lote")
     )
     return df.withColumn("_n", F.row_number().over(w)).where("_n = 1").drop("_n")
