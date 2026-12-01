@@ -6,6 +6,7 @@ Lo inválido va a la cuarentena con su motivo. Overwrite dinámico: reprocesar u
 
 from __future__ import annotations
 
+import re
 import sys
 from datetime import date, timedelta
 
@@ -90,9 +91,7 @@ def _ts(col: str) -> F.Column:
 
 
 def _dt_de_ruta() -> F.Column:
-    return F.regexp_extract(
-        F.col("_metadata.file_path"), r"/dt=(\d{4}-\d{2}-\d{2})/", 1
-    )
+    return F.regexp_extract(F.col("_metadata.file_path"), r"/dt=(\d{4}-\d{2}-\d{2})/", 1)
 
 
 def aplanar_mercados(df: DataFrame) -> DataFrame:
@@ -122,11 +121,7 @@ def aplanar_grafico(df: DataFrame) -> DataFrame:
         "_extraido_en",
         "_clave_lote",
         _dt_de_ruta().alias("dt_ingesta"),
-        F.explode(
-            F.arrays_zip(
-                "registro.prices", "registro.market_caps", "registro.total_volumes"
-            )
-        ).alias("p"),
+        F.explode(F.arrays_zip("registro.prices", "registro.market_caps", "registro.total_volumes")).alias("p"),
     )
     return z.select(
         F.col("_recurso").alias("moneda_id"),
@@ -143,7 +138,10 @@ def aplanar_grafico(df: DataFrame) -> DataFrame:
         F.col("_clave_lote").alias("clave_lote"),
         "dt_ingesta",
         (
-            (F.col("p.prices")[0] != F.col("p.market_caps")[0])
+            # Si un arreglo es más corto, arrays_zip rellena con nulo: ese punto también está desalineado
+            F.col("p.market_caps").isNull()
+            | F.col("p.total_volumes").isNull()
+            | (F.col("p.prices")[0] != F.col("p.market_caps")[0])
             | (F.col("p.prices")[0] != F.col("p.total_volumes")[0])
         ).alias("_desalineado"),
     )
@@ -164,9 +162,7 @@ def separar_calidad(df: DataFrame) -> tuple[DataFrame, DataFrame]:
         (F.col("volumen_24h_usd") < 0, "volumen_negativo"),
         (F.coalesce(F.col("_desalineado"), F.lit(False)), "instantes_desalineados"),
     ]
-    motivos = F.concat_ws(
-        ";", *[F.when(cond, F.lit(nombre)) for cond, nombre in reglas]
-    )
+    motivos = F.concat_ws(";", *[F.when(cond, F.lit(nombre)) for cond, nombre in reglas])
     marcado = df.withColumn("motivo", motivos)
     validas = marcado.where(F.col("motivo") == "").select(*COLUMNAS)
     cuarentena = marcado.where(F.col("motivo") != "").select(*COLUMNAS, "motivo")
@@ -181,9 +177,7 @@ def deduplicar_lote(df: DataFrame) -> DataFrame:
     return df.withColumn("_n", F.row_number().over(w)).where("_n = 1").drop("_n")
 
 
-def transformar(
-    mercados: DataFrame | None, grafico: DataFrame | None
-) -> tuple[DataFrame, DataFrame]:
+def transformar(mercados: DataFrame | None, grafico: DataFrame | None) -> tuple[DataFrame, DataFrame]:
     partes = []
     if mercados is not None:
         partes.append(aplanar_mercados(mercados))
@@ -211,16 +205,27 @@ def rutas_existentes(s3, bucket: str, endpoint: str, fechas: list[str]) -> list[
     for dt in fechas:
         prefijo = f"raw/fuente=coingecko/endpoint={endpoint}/dt={dt}/"
         # MaxKeys=1 solo pregunta "¿hay algo?": no hace falta paginar
-        if s3.list_objects_v2(Bucket=bucket, Prefix=prefijo, MaxKeys=1).get(
-            "KeyCount", 0
-        ):
+        if s3.list_objects_v2(Bucket=bucket, Prefix=prefijo, MaxKeys=1).get("KeyCount", 0):
             rutas.append(f"s3://{bucket}/{prefijo}")
     return rutas
 
 
-def leer(
-    spark: SparkSession, rutas: list[str], esquema: T.StructType
-) -> DataFrame | None:
+def dias_de(rutas: list[str]) -> set[str]:
+    return {re.search(r"/dt=(\d{4}-\d{2}-\d{2})/", r).group(1) for r in rutas}
+
+
+def borrar_particiones_vacias(s3, bucket: str, tabla: str, procesados: set[str], escritos: set[str]) -> None:
+    """El overwrite dinámico no toca un día que quedó sin filas: sus archivos viejos se borran a mano."""
+    for dt in sorted(procesados - escritos):
+        prefijo = f"silver/{tabla}/dt_ingesta={dt}/"
+        for pagina in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefijo):
+            claves = [{"Key": o["Key"]} for o in pagina.get("Contents", [])]
+            if claves:
+                s3.delete_objects(Bucket=bucket, Delete={"Objects": claves})
+                print(f"[silver] {tabla} {dt}: sin filas nuevas, se borraron {len(claves)} archivos viejos")
+
+
+def leer(spark: SparkSession, rutas: list[str], esquema: T.StructType) -> DataFrame | None:
     if not rutas:
         return None
     return spark.read.schema(esquema).option("recursiveFileLookup", "true").json(rutas)
@@ -231,43 +236,31 @@ def main() -> None:
     glue = GlueContext(SparkContext.getOrCreate())
     spark = glue.spark_session
     spark.conf.set("spark.sql.session.timeZone", "UTC")
-    spark.conf.set(
-        "spark.sql.sources.partitionOverwriteMode", "dynamic"
-    )  # reemplaza solo los días escritos
+    spark.conf.set("spark.sql.sources.partitionOverwriteMode", "dynamic")  # reemplaza solo los días escritos
     job = Job(glue)
     job.init(args["JOB_NAME"], args)
 
     bucket = args["BUCKET"]
     fechas = dias(args["DESDE"], args["HASTA"])
     s3 = boto3.client("s3")
-    mercados = leer(
-        spark, rutas_existentes(s3, bucket, "coins_markets", fechas), ESQUEMA_MERCADOS
-    )
-    grafico = leer(
-        spark,
-        rutas_existentes(s3, bucket, "coins_market_chart", fechas),
-        ESQUEMA_GRAFICO,
-    )
+    rutas_mercados = rutas_existentes(s3, bucket, "coins_markets", fechas)
+    rutas_grafico = rutas_existentes(s3, bucket, "coins_market_chart", fechas)
+    mercados = leer(spark, rutas_mercados, ESQUEMA_MERCADOS)
+    grafico = leer(spark, rutas_grafico, ESQUEMA_GRAFICO)
     validas, cuarentena = transformar(mercados, grafico)
 
     validas.cache()
+    cuarentena.cache()
     n_validas, n_cuarentena = validas.count(), cuarentena.count()
-    print(
-        f"[silver] rango {fechas[0]}..{fechas[-1]}: validas={n_validas} cuarentena={n_cuarentena}"
-    )
+    print(f"[silver] rango {fechas[0]}..{fechas[-1]}: validas={n_validas} cuarentena={n_cuarentena}")
 
-    (
-        validas.repartition("dt_ingesta")
-        .write.mode("overwrite")
-        .partitionBy("dt_ingesta")
-        .parquet(f"s3://{bucket}/silver/observaciones/")
-    )
-    (
-        cuarentena.repartition("dt_ingesta")
-        .write.mode("overwrite")
-        .partitionBy("dt_ingesta")
-        .parquet(f"s3://{bucket}/silver/cuarentena/")
-    )
+    # Solo los días con crudo: un día sin crudo no se reprocesó y su silver se deja como está
+    procesados = dias_de(rutas_mercados + rutas_grafico)
+    for df, tabla in ((validas, "observaciones"), (cuarentena, "cuarentena")):
+        (df.repartition("dt_ingesta").write.mode("overwrite").partitionBy("dt_ingesta")
+         .parquet(f"s3://{bucket}/silver/{tabla}/"))
+        escritos = {fila["dt_ingesta"] for fila in df.select("dt_ingesta").distinct().collect()}
+        borrar_particiones_vacias(s3, bucket, tabla, procesados, escritos)
     job.commit()
 
 

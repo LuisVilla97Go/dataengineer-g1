@@ -79,6 +79,11 @@ jobs:
       - run: uv venv && uv pip install dbt-core==1.12.7 dbt-duckdb==1.11.1
       - run: .venv/bin/dbt parse --profiles-dir .
       - run: .venv/bin/dbt build --profiles-dir .
+      # Segunda corrida sobre la misma base: entra por la rama incremental y reprocesa el día del fixture
+      - run: .venv/bin/dbt build --profiles-dir . --select fct_precio_hora+ --exclude-resource-type unit_test
+        env:
+          PULSO_REPROCESO_DESDE: "2026-11-27"
+          PULSO_REPROCESO_HASTA: "2026-11-27"
 
   terraform:
     name: terraform fmt y validate
@@ -97,17 +102,17 @@ jobs:
       - run: terraform validate
 
   secretos:
-    name: escaneo de secretos (solo pulso-cripto/)
+    name: escaneo de secretos (pulso-cripto/ y su workflow)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # Historial de git limitado a esta carpeta: los ejercicios del resto del curso no se revisan aquí.
+      # Historial de git limitado a esta carpeta y su workflow: el resto del curso no se revisa aquí.
       - name: gitleaks
         working-directory: .
         run: >
           docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.28.0
-          git /repo --log-opts="--all -- pulso-cripto"
+          git /repo --log-opts="--all -- pulso-cripto .github/workflows/pulso-cripto.yml"
           --config /repo/pulso-cripto/.gitleaks.toml --redact --no-banner
