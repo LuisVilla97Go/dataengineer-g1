@@ -211,7 +211,7 @@ donde se comprueba:
    → `dbt/models/`
 5. **Validar.** El esquema de la API se revisa al aterrizar, Glue aplica reglas fila a fila, se
    mide la frescura de bronze y corren 33 tests de dbt. Si algo falla, el DAG se detiene y
-   avisa. → `src/pulso_cripto/esquema.py`, `dbt/models/*.yml`, `dbt/tests/`
+   avisa. → `src/pulso_cripto/esquema.py`, `dbt/models/**/*.yml`, `dbt/tests/`
 6. **Orquestar.** Tres DAGs de Airflow 3: el horario, el diario y el de backfill, con
    reintentos con backoff, tiempos máximos y parámetros por fecha. → `dags/`
 
@@ -259,7 +259,7 @@ podría guardarse.
 4. Ocho reglas marcan cada fila: id vacío, fecha inválida, fecha de extracción vacía, precio
    nulo o no positivo, capitalización o volumen negativos, e instantes desalineados o faltantes
    entre arreglos. Las que fallan van a `cuarentena` con el motivo.
-5. Dentro del rango, la misma moneda, instante y origen quedan una sola vez: gana la extracción
+5. Dentro de cada día, la misma moneda, instante y origen quedan una sola vez: gana la extracción
    más reciente.
 6. Se escribe con overwrite **dinámico** por `dt_ingesta`: reprocesar un día reemplaza solo ese
    día. Si un día queda sin filas en una de las dos tablas, el job borra sus archivos viejos,
@@ -273,23 +273,25 @@ corrida incremental se buscan las horas tocadas por datos extraídos en las últ
 horas se recalculan con todo silver y se aplica `MERGE`. Así la prioridad se respeta aunque un
 backfill llegue después de la foto. Cuando se reprocesan días viejos, el DAG diario le pasa a dbt
 el rango (`PULSO_REPROCESO_DESDE` y `PULSO_REPROCESO_HASTA`) y esas horas también se recalculan,
-aunque su extracción sea antigua. `int_retornos_hora` calcula el retorno solo si la hora
+aunque su extracción sea antigua. `MERGE` actualiza y agrega, pero no borra: si un reproceso manda a la
+cuarentena una fila que ya estaba en gold, el hecho se reconstruye con
+`dbt build --full-refresh --select fct_precio_hora+`. `int_retornos_hora` calcula el retorno solo si la hora
 anterior existe, y las `resp_*` agregan sobre él (la P4 usa directamente el precio).
 
 ## Calidad de datos
 
-| Qué se valida                                                                       | Dónde                                                                                   | Si falla                                                |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Esquema de la API: campo que falta o tipo que cambia                                | `esquema.py`, al aterrizar                                                              | La tarea falla sin reintentar y nada llega al lago      |
-| Reglas de fila (8 reglas)                                                           | Glue Job                                                                                | La fila va a `silver.cuarentena` con su motivo          |
-| Hay datos en bronze para el rango, antes de lanzar Glue                                         | DAG diario, `hay_bronze`                                                                 | El DAG falla con la causa y el arreglo, sin cobrar Glue |
-| Silver no vacío para el rango procesado                                             | DAG diario, `validar_silver`                                                            | El DAG se detiene y avisa                               |
-| Frescura de bronze: aviso a las 2 h, error a las 6 h                                | `dbt source freshness`                                                                  | El DAG se detiene y avisa                               |
-| `unique`, `not_null`, `relationships` (hecho → dimensiones), `accepted_values`      | 31 tests genéricos de dbt (5 sobre la fuente silver, entre ellos `extraido_en` no nulo) | `dbt build` falla, el DAG se detiene y avisa            |
-| Precio ≤ 0, o en una hora una subida de más de 50 % o una caída de más de un tercio | Test singular `precio_positivo_y_saltos_imposibles`                                     | Avisa con 1 a 3 filas; falla con más                    |
-| Más del 5 % del último día en cuarentena                                            | Test singular `cuarentena_bajo_control`                                                 | Avisa                                                   |
-| El retorno se calcula solo entre horas consecutivas                                 | Unit test de dbt                                                                        | Falla la CI (corre en DuckDB)                           |
-| Cada moneda-hora de silver del rango procesado está en gold                         | DAG diario, `controles`                                                                 | El DAG falla y avisa                                    |
+| Qué se valida                                                                        | Dónde                                                                                   | Si falla                                                |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Esquema de la API: campo que falta o tipo que cambia                                 | `esquema.py`, al aterrizar                                                              | La tarea falla sin reintentar y nada llega al lago      |
+| Reglas de fila (8 reglas)                                                            | Glue Job                                                                                | La fila va a `silver.cuarentena` con su motivo          |
+| Hay datos en bronze para el rango, antes de lanzar Glue                                          | DAG diario, `hay_bronze`                                                                 | El DAG falla con la causa y el arreglo, sin cobrar Glue |
+| Silver no vacío para el rango procesado                                              | DAG diario, `validar_silver`                                                            | El DAG se detiene y avisa                               |
+| Frescura de bronze: aviso a las 2 h, error a las 6 h (solo en la corrida programada) | `dbt source freshness`                                                                  | El DAG se detiene y avisa                               |
+| `unique`, `not_null`, `relationships` (hecho → dimensiones), `accepted_values`       | 31 tests genéricos de dbt (5 sobre la fuente silver, entre ellos `extraido_en` no nulo) | `dbt build` falla, el DAG se detiene y avisa            |
+| Precio ≤ 0, o en una hora una subida de más de 50 % o una caída de más de un tercio  | Test singular `precio_positivo_y_saltos_imposibles`                                     | Avisa con 1 a 3 filas; falla con más                    |
+| Más del 5 % del último día en cuarentena                                             | Test singular `cuarentena_bajo_control`                                                 | Avisa                                                   |
+| El retorno se calcula solo entre horas consecutivas                                  | Unit test de dbt                                                                        | Falla la CI (corre en DuckDB)                           |
+| Cada moneda-hora de silver del rango procesado está en gold                          | DAG diario, `controles`                                                                 | El DAG falla y avisa                                    |
 
 Si un test de dbt falla, dbt no construye lo que depende de él: las respuestas nunca se calculan
 con datos rotos (lo muestra la prueba del dato saboteado, más abajo). El aviso (`AvisoFallo` en
@@ -324,7 +326,7 @@ el aviso se perdería sin error.
 | **DAG horario programado** (`scheduled__2026-11-27T19:00:00`)                                                          | `success`; escribió `dt=2026-11-27/hora=18/` con 50 monedas, `_modo=api`                                                                                                                                   |
 | **DAG diario completo** con `airflow dags test`                                                                        | 8/8 tareas en `success`, en 231 s                                                                                                                                                                          |
 | **DAG de backfill** con `{"dias": 30}`                                                                                 | `success`, y disparó el diario                                                                                                                                                                             |
-| Pruebas unitarias sin red (`pytest`)                                                                                   | 28 pasan; las de los DAGs, 9/9 dentro de la imagen de Airflow                                                                                                                                              |
+| Pruebas unitarias sin red (`pytest`)                                                                                   | 28 pasan; las de los DAGs, 10/10 dentro de la imagen de Airflow                                                                                                                                            |
 | `dbt build` en Athena / en DuckDB (la CI)                                                                              | `43/43` / `44/44`, incluido el unit test                                                                                                                                                                   |
 
 La CI ([`pulso-cripto.yml`](../.github/workflows/pulso-cripto.yml), en la raíz del repositorio)
@@ -348,11 +350,14 @@ Configuración común:
 - `on_failure_callback`.
 - Un pool `coingecko` de 1 hueco, porque la cuota de la API es por key y no por tarea.
 
-Para reprocesar días pasados de silver y gold:
+Para reprocesar días pasados de silver y gold (las fechas son las de `dt=` en bronze, en UTC):
 
 ```powershell
-docker compose exec airflow-scheduler airflow backfill create --dag-id pulso_cripto_diario --from-date 2026-11-20 --to-date 2026-11-26 --max-active-runs 1
+docker compose exec airflow-scheduler airflow dags trigger pulso_cripto_diario --conf '{\"desde\": \"2026-11-27\", \"hasta\": \"2026-12-01\"}'
 ```
+
+Un reproceso a mano no exige la frescura de bronze: puede correr justo después de tener Airflow
+apagado, cuando la última foto todavía es vieja.
 
 ## Cómo levantarlo en local
 
@@ -607,11 +612,10 @@ Lo que se corrió para comprobar lo que dice este README, entre el 2026-11-27 y 
   horario, una hora vieja en `skipped` y una programada en `success`. También el reproceso del
   27/11: dbt recalcula 7 500 moneda-horas, `controles` no encuentra faltantes en gold y el hecho
   queda con las mismas filas antes y después.
-- **Pruebas:** `uv run pytest` (28), `tests/test_dags.py` (9/9) y los cinco jobs de
-  la CI reproducidos en Linux con Docker.
+- **Pruebas:** `uv run pytest` (28), `tests/test_dags.py` (10/10) y los cinco jobs de la CI en
+  GitHub Actions.
 - **Calidad:** `scripts/demo_dato_saboteado.py`: el test falla y las respuestas que usan
   retornos se saltan.
 - **Cifras:** «Datos cargados» y las cinco respuestas, consultadas en Athena.
-- **Documentación:** los comandos de PowerShell de este README; los cinco notebooks con
-  `nbconvert --execute`; los enlaces, las rutas del árbol y las versiones, comparadas con `uv.lock`,
-  `infra/.terraform.lock.hcl` y el `Dockerfile`; `actionlint` y gitleaks, con 0 hallazgos.
+- **Documentación:** los comandos de PowerShell de este README y los cinco notebooks, de principio
+  a fin; gitleaks en la CI, sin hallazgos.
