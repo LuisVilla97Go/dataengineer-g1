@@ -1,0 +1,31 @@
+name: pulso_cripto
+version: "1.0.0"
+config-version: 2
+profile: pulso_cripto
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: target
+clean-targets: [target, dbt_packages]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  pulso_cripto:
+    staging:
+      +materialized: view
+      +schema: silver
+    marts:
+      +materialized: table
+      +table_type: iceberg
+      +format: parquet
+    respuestas:
+      +materialized: table
+      +table_type: iceberg
+      +format: parquet
+
+data_tests:
+  pulso_cripto:
+    +severity: error

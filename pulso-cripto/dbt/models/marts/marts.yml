@@ -1,0 +1,70 @@
+version: 2
+
+models:
+  - name: fct_precio_hora
+    description: >
+      Hecho. Una fila = una moneda en una hora UTC. Prioridad: foto (snapshot) sobre backfill;
+      entre iguales, la extracción más reciente. Iceberg con MERGE por (moneda_id, hora_utc).
+    columns:
+      - name: precio_hora_id
+        description: Clave del grano, moneda|AAAA-MM-DDTHH
+        data_tests: [unique, not_null]
+      - name: moneda_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_moneda')
+                field: moneda_id
+      - name: hora_utc
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_tiempo')
+                field: hora_utc
+      - name: precio_usd
+        data_tests: [not_null]
+      - name: origen
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [snapshot, backfill]
+
+  - name: dim_moneda
+    description: Una fila por moneda. Nombre y ranking de la foto más reciente.
+    columns:
+      - name: moneda_id
+        data_tests: [unique, not_null]
+      - name: segmento
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [top 10, top 50, sin ranking]
+
+  - name: dim_tiempo
+    description: Una fila por hora UTC, sin huecos, con su equivalente en hora de Lima (UTC-5).
+    columns:
+      - name: hora_utc
+        data_tests: [unique, not_null]
+      - name: hora_del_dia_lima
+        data_tests: [not_null]
+
+  - name: int_retornos_hora
+    description: Retorno logarítmico entre horas consecutivas (nulo si falta la hora anterior).
+
+unit_tests:
+  - name: retorno_solo_entre_horas_consecutivas
+    description: Si falta una hora, el retorno de la siguiente es nulo; si son consecutivas, ln(p1/p0).
+    model: int_retornos_hora
+    given:
+      - input: ref('fct_precio_hora')
+        rows:
+          - {moneda_id: btc, hora_utc: "2026-11-01 10:00:00", hora_lima: "2026-11-01 05:00:00", precio_usd: 100.0, volumen_24h_usd: 10.0}
+          - {moneda_id: btc, hora_utc: "2026-11-01 11:00:00", hora_lima: "2026-11-01 06:00:00", precio_usd: 110.0, volumen_24h_usd: 20.0}
+          - {moneda_id: btc, hora_utc: "2026-11-01 14:00:00", hora_lima: "2026-11-01 09:00:00", precio_usd: 99.0, volumen_24h_usd: 20.0}
+    expect:
+      rows:
+        - {moneda_id: btc, hora_utc: "2026-11-01 10:00:00", retorno_log: null}
+        - {moneda_id: btc, hora_utc: "2026-11-01 11:00:00", retorno_log: 0.09531017980432493}
+        - {moneda_id: btc, hora_utc: "2026-11-01 14:00:00", retorno_log: null}
