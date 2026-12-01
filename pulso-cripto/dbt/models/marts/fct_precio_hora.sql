@@ -1,7 +1,11 @@
 {#
   Una fila = una moneda en una hora UTC. MERGE incremental: las horas tocadas por datos nuevos se
   recalculan con todo silver (una foto gana a un punto de backfill; entre iguales, la extracción más reciente).
+  El DAG diario pasa los días que Glue reprocesó (PULSO_REPROCESO_DESDE/HASTA): sus horas también se
+  recalculan, aunque su extraido_en sea viejo.
 #}
+{% set reproceso_desde = env_var('PULSO_REPROCESO_DESDE', '') %}
+{% set reproceso_hasta = env_var('PULSO_REPROCESO_HASTA', '') %}
 {{ config(
     materialized='incremental',
     incremental_strategy=estrategia_incremental(),
@@ -13,7 +17,7 @@
 with observaciones as (
     select
         moneda_id, hora_utc, precio_usd, market_cap_usd, volumen_24h_usd,
-        observado_en, origen, prioridad_origen, extraido_en, clave_lote
+        observado_en, origen, prioridad_origen, extraido_en, clave_lote, dt_ingesta
     from {{ ref('stg_silver__observaciones') }}
 ),
 
@@ -25,6 +29,9 @@ horas_tocadas as (
     where extraido_en > (
         select coalesce(max(extraido_en), timestamp '1970-01-01 00:00:00') - interval '3' hour from {{ this }}
     )
+    {% if reproceso_desde and reproceso_hasta %}
+       or dt_ingesta between '{{ reproceso_desde }}' and '{{ reproceso_hasta }}'
+    {% endif %}
 ),
 
 candidatas as (

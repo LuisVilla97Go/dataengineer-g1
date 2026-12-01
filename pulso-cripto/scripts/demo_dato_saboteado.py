@@ -7,6 +7,7 @@ En una copia temporal de dbt/ multiplica por 3 el precio de Bitcoin en 4 horas y
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -42,7 +43,6 @@ def main() -> int:
         shutil.copytree(DBT, copia, ignore=shutil.ignore_patterns(".venv", "target", "logs", "*.duckdb*"))
         n = sabotear(copia)
         print(f"Sabotaje en una copia: precio de Bitcoin x3 en {n} horas sueltas. Corriendo dbt build en DuckDB...\n")
-        # Ruta fija al dbt del venv del proyecto, sin shell ni datos externos
         salida = subprocess.run(
             [str(EJECUTABLE), "build", "--profiles-dir", ".", "--target", "ci"],
             cwd=copia, capture_output=True, text=True, check=False,
@@ -50,8 +50,14 @@ def main() -> int:
         for linea in salida.stdout.splitlines():
             if any(p in linea for p in ("FAIL", "SKIP relation", "Got ", "Done.")):
                 print(linea)
-        print("\nResultado esperado: falla el test de saltos imposibles y las respuestas que usan retornos se saltan.")
-        return 0 if salida.returncode != 0 else 1  # la demo sale bien cuando dbt falla
+        # La demo sale bien solo si falló justo el test de saltos, no por cualquier otro error de dbt
+        resultados = json.loads((copia / "target" / "run_results.json").read_text(encoding="utf-8"))["results"]
+        detectado = any(
+            "precio_positivo_y_saltos_imposibles" in r["unique_id"] and r["status"] == "fail" for r in resultados
+        )
+        print("\nOK: falló el test de saltos y las respuestas que usan retornos se saltaron." if detectado
+              else "\nNO SE DETECTÓ: el test de saltos no falló; revisa la salida de dbt.")
+        return 0 if detectado else 1
 
 
 if __name__ == "__main__":

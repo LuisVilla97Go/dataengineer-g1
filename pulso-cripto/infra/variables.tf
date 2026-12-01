@@ -4,7 +4,7 @@ variable "region" {
 }
 
 variable "prefijo" {
-  description = "Prefijo de todos los recursos; solo minúsculas, números y guiones."
+  description = "Prefijo de todos los recursos. El pipeline usa las bases pulso_cripto_*: otro valor solo sirve para probar la infraestructura."
   type        = string
   default     = "pulso-cripto"
   validation {
