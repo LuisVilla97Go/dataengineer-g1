@@ -30,25 +30,15 @@ BRONZE_MERCADOS = Asset("s3://pulso-cripto/bronze/coins_markets")
     max_active_runs=1,
     dagrun_timeout=timedelta(minutes=30),
     default_args=argumentos(reintentos=2),
-    params={
-        "modo": Param(
-            "auto",
-            enum=["auto", "api", "respaldo"],
-            description="respaldo = demo sin internet",
-        )
-    },
+    # Por defecto "api": si la API falla, la tarea falla y el reintento puede escribir la foto real.
+    # Con "auto" el respaldo ocuparía la ruta de esa hora y la foto real ya no se podría guardar.
+    params={"modo": Param("api", enum=["api", "auto", "respaldo"], description="respaldo = demo sin la API")},
     tags=["pulso-cripto", "ingesta"],
     doc_md=__doc__,
 )
 def pulso_cripto_horario():
-    @task(
-        pool=POOL_COINGECKO,
-        outlets=[BRONZE_MERCADOS],
-        execution_timeout=timedelta(minutes=5),
-    )
-    def aterrizar_foto(
-        data_interval_start=None, data_interval_end=None, params=None, dag_run=None
-    ) -> dict:
+    @task(pool=POOL_COINGECKO, outlets=[BRONZE_MERCADOS], execution_timeout=timedelta(minutes=5))
+    def aterrizar_foto(data_interval_start=None, data_interval_end=None, params=None, dag_run=None) -> dict:
         if data_interval_start is None or data_interval_start == data_interval_end:
             # Run manual (Airflow 3: sin fecha lógica): la hora que terminó antes de run_after
             fin = dag_run.run_after.replace(minute=0, second=0, microsecond=0)
@@ -59,18 +49,12 @@ def pulso_cripto_horario():
         cliente = ClienteCoinGecko(api_key=config.api_key())
         try:
             return ingesta.aterrizar_foto(
-                cliente,
-                destino,
-                ventana,
-                modo=params["modo"],
-                carpeta_respaldo=Path(RESPALDO),
+                cliente, destino, ventana, modo=params["modo"], carpeta_respaldo=Path(RESPALDO)
             )
         except ingesta.FotoVencida as e:
             raise AirflowSkipException(str(e)) from e
         except ingesta.ErrorDeEsquema as e:
-            raise AirflowFailException(
-                f"La API cambió su esquema: {e}"
-            ) from e  # reintentar no lo arregla
+            raise AirflowFailException(f"La API cambió su esquema: {e}") from e  # reintentar no lo arregla
 
     aterrizar_foto()
 
